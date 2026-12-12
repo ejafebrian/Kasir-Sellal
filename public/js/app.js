@@ -211,7 +211,7 @@ function getSafeLoginBrand(storeName, slogan) {
   return {
     title: isDefaultBrand ? 'Sistem Kasir & Manajemen Warung' : rawName,
     slogan: isDefaultBrand
-      ? 'Masuk ke akun kasir atau admin'
+      ? 'Silakan masuk untuk melanjutkan'
       : rawSlogan.replace(/sellal|kasir\s*pro/gi, '').trim() || 'Sistem Kasir & Manajemen Warung',
   };
 }
@@ -236,42 +236,91 @@ async function applyStoreBranding() {
 }
 
 async function loadPublicStoreBranding() {
-  renderBrandLogoInto(el('loginLogoBox'), '', DEFAULT_LOGIN_LOGO_SVG, 'Sistem Kasir & Manajemen Warung');
-  el('loginStoreTitle').textContent = 'Sistem Kasir & Manajemen Warung';
-  el('loginStoreSlogan').textContent = 'Masuk ke akun kasir atau admin';
+  if (!state.posUser) {
+    renderBrandLogoInto(el('loginLogoBox'), '', DEFAULT_LOGIN_LOGO_SVG, 'Sistem Kasir & Manajemen Warung');
+    el('loginStoreTitle').textContent = 'Sistem Kasir & Manajemen Warung';
+    el('loginStoreSlogan').textContent = 'Silakan masuk untuk melanjutkan';
+  }
   try {
     const pub = await apiFetch('/api/store-public');
     if (pub) {
-      const loginBrand = getSafeLoginBrand(pub.storeName, pub.slogan);
-      el('loginStoreTitle').textContent = loginBrand.title;
-      el('loginStoreSlogan').textContent = loginBrand.slogan;
-      const safeLogo = safeImageDataUrl(pub.logoDataUrl);
-      if (safeLogo) {
-        state.logoDataUrl = safeLogo;
-        renderBrandLogoInto(el('loginLogoBox'), safeLogo, DEFAULT_LOGIN_LOGO_SVG, loginBrand.title);
-      }
       state.turnstileEnabled = Boolean(pub.turnstileEnabled && pub.turnstileSiteKey);
       state.turnstileSiteKey = pub.turnstileSiteKey || '';
-      if (state.turnstileEnabled) {
-        initLoginTurnstile();
-      } else {
-        el('loginTurnstileContainer')?.classList.add('hidden');
+
+      if (!state.posUser) {
+        const loginBrand = getSafeLoginBrand(pub.storeName, pub.slogan);
+        el('loginStoreTitle').textContent = loginBrand.title;
+        el('loginStoreSlogan').textContent = loginBrand.slogan;
+        const safeLogo = safeImageDataUrl(pub.logoDataUrl);
+        if (safeLogo) {
+          state.logoDataUrl = safeLogo;
+          renderBrandLogoInto(el('loginLogoBox'), safeLogo, DEFAULT_LOGIN_LOGO_SVG, loginBrand.title);
+        }
+        if (state.turnstileEnabled) {
+          initLoginTurnstile();
+        } else {
+          el('loginTurnstileContainer')?.classList.add('hidden');
+        }
+      } else if (state.turnstileEnabled) {
+        ensureTurnstileScript();
       }
     }
   } catch {
     // Non-blocking fallback to default SVG logo
-    el('loginTurnstileContainer')?.classList.add('hidden');
+    if (!state.turnstileEnabled) {
+      el('loginTurnstileContainer')?.classList.add('hidden');
+    }
   }
 }
 
 // --- TURNSTILE WIDGET LIFECYCLE ---
+let turnstilePollTimer = null;
+let turnstileRenderPending = false;
+
+function showTurnstileFallbackHint(msg) {
+  const container = el('loginTurnstileContainer');
+  if (!container || !state.turnstileEnabled) return;
+  container.classList.remove('hidden');
+  container.textContent = '';
+
+  const text = document.createElement('span');
+  text.style.fontSize = '12px';
+  text.style.color = '#991B1B';
+  text.textContent = msg;
+
+  const btnRetry = document.createElement('button');
+  btnRetry.type = 'button';
+  btnRetry.className = 'btn-outline btn-sm';
+  btnRetry.textContent = 'Muat Ulang Verifikasi';
+  btnRetry.addEventListener('click', () => {
+    state.turnstileWidgetId = null;
+    state.turnstileToken = '';
+    turnstileRenderPending = false;
+    document.querySelector('script[data-turnstile-sdk="1"]')?.remove();
+    initLoginTurnstile();
+  });
+
+  container.append(text, btnRetry);
+}
+
+window.__posTurnstileLoaded = () => {
+  renderLoginTurnstileWidget();
+};
+
 function ensureTurnstileScript() {
-  if (window.turnstile || document.querySelector('script[data-turnstile-sdk="1"]')) return;
+  if (window.turnstile && typeof window.turnstile.render === 'function') return;
+  if (document.querySelector('script[data-turnstile-sdk="1"]')) return;
   const s = document.createElement('script');
-  s.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
+  s.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit&onload=__posTurnstileLoaded';
   s.async = true;
   s.defer = true;
   s.dataset.turnstileSdk = '1';
+  s.addEventListener('load', () => {
+    renderLoginTurnstileWidget();
+  });
+  s.addEventListener('error', () => {
+    showTurnstileFallbackHint('Widget keamanan Cloudflare gagal dimuat.');
+  });
   document.head.appendChild(s);
 }
 
@@ -281,28 +330,78 @@ function renderLoginTurnstileWidget() {
     container?.classList.add('hidden');
     return false;
   }
-  container?.classList.remove('hidden');
-  if (!container || !window.turnstile || typeof window.turnstile.render !== 'function') {
-    return false;
-  }
-  if (state.turnstileWidgetId !== null) {
+  if (!container) return false;
+  container.classList.remove('hidden');
+
+  const hasWidget =
+    container.querySelector('iframe') !== null ||
+    container.querySelector('input[name="cf-turnstile-response"]') !== null;
+  if (state.turnstileWidgetId != null && hasWidget) {
     return true;
   }
-  state.turnstileToken = '';
-  state.turnstileWidgetId = window.turnstile.render(container, {
-    sitekey: state.turnstileSiteKey,
-    action: 'login',
-    theme: 'light',
-    callback: (token) => {
-      state.turnstileToken = token || '';
-    },
-    'expired-callback': () => {
+
+  if (!window.turnstile || typeof window.turnstile.render !== 'function') {
+    if (container.childElementCount === 0) {
+      const loadingHint = document.createElement('span');
+      loadingHint.style.fontSize = '12px';
+      loadingHint.style.color = '#6B7280';
+      loadingHint.textContent = 'Menyiapkan verifikasi keamanan...';
+      container.appendChild(loadingHint);
+    }
+    return false;
+  }
+
+  if (el('loginPage')?.classList.contains('hidden')) {
+    return false;
+  }
+
+  const mountWidget = () => {
+    turnstileRenderPending = false;
+    if (!state.turnstileEnabled || !state.turnstileSiteKey || state.posUser) return;
+    if (el('loginPage')?.classList.contains('hidden')) return;
+    const alreadyMounted =
+      container.querySelector('iframe') !== null ||
+      container.querySelector('input[name="cf-turnstile-response"]') !== null;
+    if (state.turnstileWidgetId != null && alreadyMounted) return;
+
+    try {
+      container.textContent = '';
       state.turnstileToken = '';
-    },
-    'error-callback': () => {
-      state.turnstileToken = '';
-    },
-  });
+      const widgetId = window.turnstile.render(container, {
+        sitekey: state.turnstileSiteKey,
+        action: 'login',
+        theme: 'light',
+        appearance: 'always',
+        retry: 'auto',
+        callback: (token) => {
+          state.turnstileToken = token || '';
+        },
+        'expired-callback': () => {
+          state.turnstileToken = '';
+        },
+        'error-callback': () => {
+          state.turnstileToken = '';
+        },
+      });
+      state.turnstileWidgetId = widgetId ?? null;
+    } catch {
+      state.turnstileWidgetId = null;
+      showTurnstileFallbackHint('Gagal menampilkan widget keamanan.');
+    }
+  };
+
+  if (turnstileRenderPending) return false;
+  if (typeof window.turnstile.ready === 'function') {
+    turnstileRenderPending = true;
+    try {
+      window.turnstile.ready(mountWidget);
+    } catch {
+      turnstileRenderPending = false;
+      mountWidget();
+    }
+  } else {
+    mountWidget();
+  }
   return true;
 }
 
@@ -313,28 +412,46 @@ function initLoginTurnstile() {
   }
   ensureTurnstileScript();
   if (renderLoginTurnstileWidget()) return;
+
+  if (turnstilePollTimer) {
+    clearInterval(turnstilePollTimer);
+    turnstilePollTimer = null;
+  }
   let attempts = 0;
-  const timer = setInterval(() => {
+  turnstilePollTimer = setInterval(() => {
     attempts += 1;
-    if (renderLoginTurnstileWidget() || attempts >= 50) {
-      clearInterval(timer);
+    if (renderLoginTurnstileWidget() || attempts >= 75) {
+      clearInterval(turnstilePollTimer);
+      turnstilePollTimer = null;
+      if (attempts >= 75 && state.turnstileWidgetId == null && (!window.turnstile || typeof window.turnstile.render !== 'function')) {
+        showTurnstileFallbackHint('Koneksi ke widget keamanan lambat atau terblokir.');
+      }
     }
   }, 200);
-  window.addEventListener('load', () => renderLoginTurnstileWidget(), { once: true });
 }
 
 function resetLoginTurnstile() {
   state.turnstileToken = '';
-  if (window.turnstile && state.turnstileWidgetId !== null) {
+  if (!state.turnstileEnabled) return;
+  const container = el('loginTurnstileContainer');
+  const hasWidget =
+    container?.querySelector('iframe') !== null ||
+    container?.querySelector('input[name="cf-turnstile-response"]') !== null;
+  if (window.turnstile && state.turnstileWidgetId != null && hasWidget) {
     try {
       window.turnstile.reset(state.turnstileWidgetId);
+      return;
     } catch {
-      // Ignore if widget is not mounted
+      // Re-render below if reset failed
     }
+  }
+  state.turnstileWidgetId = null;
+  if (!state.posUser) {
+    initLoginTurnstile();
   }
 }
 
-function resetToLoginScreen() {
+function resetToLoginScreen({ skipBrandingReload = false } = {}) {
   state.posUser = null;
   state.posToken = null;
   state.cart = [];
@@ -342,12 +459,25 @@ function resetToLoginScreen() {
   state.laporan = null;
   state.stockLogs = [];
   clearSavedActiveTab();
+
+  if (el('loginUsername')) el('loginUsername').value = '';
+  if (el('loginPassword')) {
+    el('loginPassword').value = '';
+    el('loginPassword').type = 'password';
+  }
+  if (el('btnTogglePass')) el('btnTogglePass').textContent = 'Lihat';
+
   renderCart();
   el('app').classList.add('hidden');
   el('mobileCartBar').classList.add('hidden');
   el('loginPage').classList.remove('hidden');
-  loadPublicStoreBranding();
-  resetLoginTurnstile();
+
+  if (!skipBrandingReload) {
+    loadPublicStoreBranding();
+    resetLoginTurnstile();
+  } else if (state.turnstileEnabled && state.turnstileSiteKey) {
+    initLoginTurnstile();
+  }
 }
 
 async function enterAuthenticatedApp(data, preferredTab = 'kasir') {
@@ -404,9 +534,7 @@ async function enterAuthenticatedApp(data, preferredTab = 'kasir') {
     ? '📊 Menampilkan laporan keuangan seluruh transaksi toko & semua kasir.'
     : `🧾 Menampilkan laporan keuangan khusus shift akun kasir: ${data.displayName || data.username} (${data.username}).`;
 
-  await applyStoreBranding();
-  await loadProduk();
-  await loadLaporan();
+  await Promise.all([applyStoreBranding(), loadProduk(), loadLaporan()]);
 
   const canAccessTab =
     VALID_TABS.has(preferredTab) &&
@@ -414,7 +542,7 @@ async function enterAuthenticatedApp(data, preferredTab = 'kasir') {
   gantiTab(canAccessTab ? preferredTab : 'kasir');
 }
 
-async function restoreSession() {
+async function restoreSession(skipBrandingReload = false) {
   try {
     setLoading(true);
     const session = await apiFetch('/api/session');
@@ -423,10 +551,10 @@ async function restoreSession() {
       await enterAuthenticatedApp(session, savedTab);
       return true;
     }
-    resetToLoginScreen();
+    resetToLoginScreen({ skipBrandingReload });
     return false;
   } catch {
-    resetToLoginScreen();
+    resetToLoginScreen({ skipBrandingReload });
     return false;
   } finally {
     setLoading(false);
@@ -463,12 +591,14 @@ async function handlePosLogin(e) {
         'cf-turnstile-response': turnstileToken,
       }),
     });
+    el('loginUsername').value = '';
+    el('loginPassword').value = '';
     await enterAuthenticatedApp(data, 'kasir');
     showToast(`Selamat datang, ${data.displayName || data.username}!`, 'success');
   } catch (err) {
+    resetLoginTurnstile();
     showToast(err.message, 'error');
   } finally {
-    resetLoginTurnstile();
     btn.disabled = false;
     btn.textContent = 'Masuk Kasir';
     setLoading(false);
@@ -597,9 +727,11 @@ async function loadProduk(forceAll = false) {
       populateStockFilterOptions();
       renderLowStockBanner();
     }
-    const assetIds = [...new Set(state.products.map((p) => p.imageAssetId).filter(Boolean))];
-    if (assetIds.length > 0) {
-      await Promise.all(assetIds.map((id) => loadMediaAsset(id)));
+    const uncachedAssetIds = [
+      ...new Set(state.products.map((p) => p.imageAssetId).filter((id) => id && !state.mediaCache.has(id))),
+    ];
+    if (uncachedAssetIds.length > 0) {
+      await Promise.all(uncachedAssetIds.map((id) => loadMediaAsset(id)));
       renderKasirGrid();
       if (state.posUser?.role === 'Admin') renderAdminProductsTable();
     }
@@ -646,6 +778,7 @@ function renderKasirGrid() {
     return;
   }
 
+  const frag = document.createDocumentFragment();
   for (const p of visible) {
     const card = document.createElement('div');
     const isOut = p.stok <= 0;
@@ -661,6 +794,8 @@ function renderKasirGrid() {
     if (cachedUrl) {
       const img = document.createElement('img');
       img.className = 'product-thumb';
+      img.loading = 'lazy';
+      img.decoding = 'async';
       img.src = cachedUrl;
       img.alt = p.nama;
       card.appendChild(img);
@@ -687,8 +822,9 @@ function renderKasirGrid() {
     card.appendChild(price);
 
     card.addEventListener('click', () => addToCart(p.id));
-    container.appendChild(card);
+    frag.appendChild(card);
   }
+  container.appendChild(frag);
 }
 
 function renderLowStockBanner() {
@@ -1038,6 +1174,8 @@ function renderAdminProductsTable() {
     if (url) {
       const img = document.createElement('img');
       img.className = 'tbl-thumb';
+      img.loading = 'lazy';
+      img.decoding = 'async';
       img.src = url;
       img.alt = p.nama;
       wrap.appendChild(img);
@@ -2213,7 +2351,7 @@ async function boot() {
     const sampleTx = {
       txNumber: 'PREVIEW-001',
       createdAtIso: new Date().toISOString(),
-      kasir: state.posUser?.username || 'admin',
+      kasir: state.posUser?.username || 'Kasir',
       pelanggan: 'Pelanggan Contoh',
       items: [
         { nama: 'Ayam Geprek Mozzarella', qty: 1, harga: 20000, subtotal: 20000 },
@@ -2324,7 +2462,11 @@ async function boot() {
 
   initPwaExperience();
   try {
-    await restoreSession();
+    const publicBrandingPromise = loadPublicStoreBranding();
+    const isAuthenticated = await restoreSession(true);
+    if (!isAuthenticated) {
+      await publicBrandingPromise;
+    }
   } finally {
     hideSplashScreen();
   }

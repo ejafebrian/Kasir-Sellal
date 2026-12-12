@@ -2,15 +2,6 @@ export function rupiah(n) {
   return 'Rp ' + (Math.round(Number(n) || 0)).toLocaleString('id-ID');
 }
 
-export function escapeHtml(str) {
-  return String(str ?? '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
-}
-
 export function safeImageDataUrl(url) {
   if (typeof url !== 'string') return '';
   if (/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(url)) {

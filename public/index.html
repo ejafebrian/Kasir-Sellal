@@ -14,6 +14,7 @@
   <link rel="icon" type="image/svg+xml" href="/icon.svg">
   <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png">
   <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png">
+  <link rel="preconnect" href="https://challenges.cloudflare.com" crossorigin>
   <style>
     :root {
       --red: #E31E24;
@@ -792,9 +793,20 @@
 
     /* Login Page */
     #loginPage {
+      min-height: 100vh;
+      min-height: 100dvh;
+      width: 100%;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 20px 14px;
+    }
+
+    #loginPage > .card {
+      width: 100%;
       max-width: 430px;
-      margin: 34px auto;
-      padding: 0 14px;
+      margin: auto;
     }
 
     .login-logo-box {
@@ -1108,7 +1120,7 @@
         grid-template-columns: repeat(2, 1fr);
       }
       #loginPage {
-        margin: 20px auto;
+        padding: 16px 14px;
       }
       .login-logo-box {
         width: 112px;
@@ -1160,7 +1172,7 @@
     <div class="card" style="text-align: center; padding: 24px 20px;">
       <div id="loginLogoBox" class="login-logo-box"></div>
       <h1 id="loginStoreTitle" style="margin: 8px 0 0; color: var(--red); font-size: 21px; line-height: 1.25;">Sistem Kasir &amp; Manajemen Warung</h1>
-      <p id="loginStoreSlogan" style="margin: 4px 0 14px; font-size: 13.5px; color: #4B5563;">Masuk ke akun kasir atau admin</p>
+      <p id="loginStoreSlogan" style="margin: 4px 0 14px; font-size: 13.5px; color: #4B5563;">Silakan masuk untuk melanjutkan</p>
 
       <form id="loginForm" style="text-align: left;">
         <label for="loginUsername">Username</label>
@@ -1170,7 +1182,7 @@
           <input id="loginPassword" type="password" autocomplete="current-password" placeholder="Masukkan password" required>
           <button id="btnTogglePass" type="button" class="btn-outline btn-sm" style="width: auto;">Lihat</button>
         </div>
-        <div id="loginTurnstileContainer" class="hidden" style="margin-top: 14px; display: flex; justify-content: center; min-height: 65px;"></div>
+        <div id="loginTurnstileContainer" class="hidden" style="margin-top: 14px; display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 65px; gap: 6px;"></div>
         <button id="btnLoginSubmit" type="submit" class="btn-red" style="margin-top: 12px;">Masuk Kasir</button>
       </form>
 
@@ -1438,7 +1450,7 @@
                 <form id="userForm" class="form-grid">
                   <div>
                     <label for="uUsername">Username *</label>
-                    <input id="uUsername" maxlength="40" placeholder="contoh: kasir2" required>
+                    <input id="uUsername" maxlength="40" placeholder="Masukkan username" required>
                   </div>
                   <div>
                     <label for="uDisplayName">Nama Lengkap *</label>

@@ -106,7 +106,7 @@ app.get('/api/store-public', async (req, res, next) => {
     res.json({
       storeName: isDefaultBrand ? 'Sistem Kasir & Manajemen Warung' : rawName,
       slogan: isDefaultBrand
-        ? 'Masuk ke akun kasir atau admin'
+        ? 'Silakan masuk untuk melanjutkan'
         : rawSlogan.replace(/sellal|kasir\s*pro/gi, '').trim() || 'Sistem Kasir & Manajemen Warung',
       logoDataUrl,
       turnstileEnabled,

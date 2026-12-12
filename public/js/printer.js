@@ -178,7 +178,7 @@ class EscPosBuilder {
   }
 }
 
-export async function buildReceiptEscPosBytes(tx, settings = {}, logoDataUrl = '') {
+async function buildReceiptEscPosBytes(tx, settings = {}, logoDataUrl = '') {
   const b = new EscPosBuilder(settings.paperWidth === '80mm' ? '80mm' : '58mm');
   b.init();
 
@@ -229,7 +229,7 @@ export async function buildReceiptEscPosBytes(tx, settings = {}, logoDataUrl = '
   return b.toUint8Array();
 }
 
-export class WebBluetoothEscPosAdapter {
+class WebBluetoothEscPosAdapter {
   constructor() {
     this.id = 'web-bluetooth';
     this.device = null;
@@ -358,7 +358,7 @@ export class WebBluetoothEscPosAdapter {
   }
 }
 
-export class PrinterService {
+class PrinterService {
   constructor() {
     this.adapter = new WebBluetoothEscPosAdapter();
     this.listeners = new Set();
