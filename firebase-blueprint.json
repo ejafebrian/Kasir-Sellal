@@ -1,0 +1,407 @@
+{
+  "entities": {
+    "StoreMember": {
+      "title": "StoreMember",
+      "description": "Authorized Google account allowed to access the SELLAL store terminal and database.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 200
+        },
+        "role": {
+          "type": "string",
+          "enum": ["Admin", "Kasir"]
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["email", "role", "active", "createdAt", "updatedAt"]
+    },
+    "PosUser": {
+      "title": "PosUser",
+      "description": "POS staff account for Admin and Kasir shift login with salted scrypt password hash.",
+      "type": "object",
+      "properties": {
+        "username": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 40,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "role": {
+          "type": "string",
+          "enum": ["Admin", "Kasir"]
+        },
+        "passwordHash": {
+          "type": "string",
+          "minLength": 32,
+          "maxLength": 256
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["username", "displayName", "role", "passwordHash", "active", "createdAt", "updatedAt"]
+    },
+    "StoreSettings": {
+      "title": "StoreSettings",
+      "description": "SELLAL store identity and thermal receipt printer preferences.",
+      "type": "object",
+      "properties": {
+        "storeName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "slogan": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "ownerName": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "address": {
+          "type": "string",
+          "maxLength": 250
+        },
+        "phone": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "socialMedia": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "logoAssetId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "paperWidth": {
+          "type": "string",
+          "enum": ["58mm", "80mm"]
+        },
+        "showLogo": {
+          "type": "boolean"
+        },
+        "showAddress": {
+          "type": "boolean"
+        },
+        "showPhone": {
+          "type": "boolean"
+        },
+        "receiptFooter": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "thankYouMessage": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "additionalInfo": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "updatedBy": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["storeName", "paperWidth", "showLogo", "showAddress", "showPhone", "createdAt", "updatedAt"]
+    },
+    "MediaAsset": {
+      "title": "MediaAsset",
+      "description": "Validated compressed product image or store logo stored separately from product catalog docs.",
+      "type": "object",
+      "properties": {
+        "assetId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "kind": {
+          "type": "string",
+          "enum": ["product", "logo"]
+        },
+        "mimeType": {
+          "type": "string",
+          "enum": ["image/png", "image/jpeg", "image/webp"]
+        },
+        "dataUrl": {
+          "type": "string",
+          "minLength": 20,
+          "maxLength": 360000
+        },
+        "sizeBytes": {
+          "type": "integer"
+        },
+        "createdBy": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["assetId", "kind", "mimeType", "dataUrl", "sizeBytes", "createdAt", "updatedAt"]
+    },
+    "Product": {
+      "title": "Product",
+      "description": "SELLAL menu product with price, stock count, minimum stock alert threshold, and active flag.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "nama": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "kategori": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "deskripsi": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "harga": {
+          "type": "integer"
+        },
+        "stok": {
+          "type": "integer"
+        },
+        "minStok": {
+          "type": "integer"
+        },
+        "imageAssetId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "aktif": {
+          "type": "boolean"
+        },
+        "lastTxId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "nama", "kategori", "harga", "stok", "minStok", "aktif", "createdAt", "updatedAt"]
+    },
+    "Transaction": {
+      "title": "Transaction",
+      "description": "Immutable completed POS sale transaction record.",
+      "type": "object",
+      "properties": {
+        "txNumber": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 40
+        },
+        "clientTxId": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "kasir": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "kasirUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "pelanggan": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "subtotal": {
+          "type": "integer"
+        },
+        "diskon": {
+          "type": "integer"
+        },
+        "total": {
+          "type": "integer"
+        },
+        "bayar": {
+          "type": "integer"
+        },
+        "kembalian": {
+          "type": "integer"
+        },
+        "metode": {
+          "type": "string",
+          "enum": ["Tunai", "QRIS", "Transfer", "Debit"]
+        },
+        "items": {
+          "type": "array"
+        },
+        "totalItem": {
+          "type": "integer"
+        },
+        "dateKey": {
+          "type": "string",
+          "maxLength": 16
+        },
+        "createdAtIso": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["txNumber", "clientTxId", "kasir", "kasirUid", "subtotal", "diskon", "total", "bayar", "kembalian", "metode", "items", "totalItem", "dateKey", "createdAtIso", "createdAt"]
+    },
+    "StockLog": {
+      "title": "StockLog",
+      "description": "Immutable inventory change history entry for sales and manual adjustments.",
+      "type": "object",
+      "properties": {
+        "productId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "productName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "type": {
+          "type": "string",
+          "enum": ["sale", "restock", "adjustment", "initial"]
+        },
+        "delta": {
+          "type": "integer"
+        },
+        "stockBefore": {
+          "type": "integer"
+        },
+        "stockAfter": {
+          "type": "integer"
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "actorUsername": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "actorUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "transactionId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdAtIso": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["productId", "productName", "type", "delta", "stockBefore", "stockAfter", "actorUsername", "actorUid", "createdAtIso", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/store_members/{memberId}": {
+      "schema": { "$ref": "#/entities/StoreMember" },
+      "description": "Authorized store Google accounts and their cloud role."
+    },
+    "/pos_users/{username}": {
+      "schema": { "$ref": "#/entities/PosUser" },
+      "description": "POS shift accounts (admin/kasir) with scrypt password hashes."
+    },
+    "/store_settings/{settingId}": {
+      "schema": { "$ref": "#/entities/StoreSettings" },
+      "description": "Store identity and thermal receipt printer configuration."
+    },
+    "/media_assets/{assetId}": {
+      "schema": { "$ref": "#/entities/MediaAsset" },
+      "description": "Compressed PNG/JPG/WebP assets for product photos and store logo."
+    },
+    "/products/{productId}": {
+      "schema": { "$ref": "#/entities/Product" },
+      "description": "SELLAL product catalog and inventory counts."
+    },
+    "/transactions/{txId}": {
+      "schema": { "$ref": "#/entities/Transaction" },
+      "description": "Immutable completed sales transactions."
+    },
+    "/stock_logs/{logId}": {
+      "schema": { "$ref": "#/entities/StockLog" },
+      "description": "Immutable inventory change history logs."
+    }
+  }
+}

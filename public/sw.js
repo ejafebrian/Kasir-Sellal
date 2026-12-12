@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'pos-system-shell-v7';
+const CACHE_VERSION = 'pos-system-shell-v5';
 const PRECACHE_ASSETS = [
   '/',
   '/offline.html',
@@ -34,6 +34,7 @@ self.addEventListener('install', (event) => {
           )
         )
       )
+      .then(() => self.skipWaiting())
   );
 });
 
