@@ -86,7 +86,39 @@ function sanitizeHttpErrorMessage(status, text, parsedJson) {
   return trimmed ? trimmed.slice(0, 180) : `Permintaan gagal (${status}).`;
 }
 
-async function apiFetch(url, options = {}) {
+let activeSessionRefreshPromise = null;
+
+async function refreshActiveSession() {
+  if (activeSessionRefreshPromise) return activeSessionRefreshPromise;
+  activeSessionRefreshPromise = (async () => {
+    try {
+      const res = await fetch('/api/session', {
+        credentials: 'same-origin',
+        headers: { 'X-Requested-With': 'XMLHttpRequest' },
+      });
+      if (!res.ok) return null;
+      const data = await res.json();
+      if (data && data.authenticated) {
+        state.posUser = {
+          username: data.username,
+          displayName: data.displayName,
+          role: data.role,
+        };
+        state.posToken = data.posToken || null;
+        if (data.storeSettings) state.storeSettings = data.storeSettings;
+        return data;
+      }
+      return null;
+    } catch {
+      return null;
+    } finally {
+      activeSessionRefreshPromise = null;
+    }
+  })();
+  return activeSessionRefreshPromise;
+}
+
+async function apiFetch(url, options = {}, hasRetriedAuth = false) {
   const headers = {
     'X-Requested-With': 'XMLHttpRequest',
     ...(options.body ? { 'Content-Type': 'application/json' } : {}),
@@ -106,14 +138,19 @@ async function apiFetch(url, options = {}) {
     data = null;
   }
   if (!res.ok) {
-    if (
-      res.status === 401 &&
-      state.posUser &&
-      !url.startsWith('/api/login') &&
-      !url.startsWith('/api/session') &&
-      !url.startsWith('/api/logout')
-    ) {
+    const isAuthRoute =
+      url.startsWith('/api/login') ||
+      url.startsWith('/api/session') ||
+      url.startsWith('/api/logout');
+    if (res.status === 401 && state.posUser && !isAuthRoute) {
+      if (!hasRetriedAuth) {
+        const refreshed = await refreshActiveSession();
+        if (refreshed?.authenticated) {
+          return apiFetch(url, options, true);
+        }
+      }
       resetToLoginScreen();
+      showToast('Sesi kasir berakhir. Silakan login kembali.', 'warning');
     }
     const err = new Error(sanitizeHttpErrorMessage(res.status, text, data));
     err.status = res.status;
@@ -186,7 +223,7 @@ async function applyStoreBranding() {
   el('loginStoreTitle').textContent = loginBrand.title;
   el('loginStoreSlogan').textContent = loginBrand.slogan;
 
-  if (s.logoAssetId && state.posToken) {
+  if (s.logoAssetId && state.posUser) {
     state.logoDataUrl = await loadMediaAsset(s.logoAssetId);
   } else if (!s.logoAssetId) {
     state.logoDataUrl = '';
@@ -427,6 +464,61 @@ function gantiTab(tab) {
   }
 }
 
+function syncCategoryFilterOptions() {
+  const baseCats = ['Fried Chicken', 'Ayam Geprek', 'Paket Hemat', 'Minuman', 'Pelengkap'];
+  const allCats = [...baseCats];
+  for (const p of state.products) {
+    const k = String(p.kategori || '').trim();
+    if (k && !allCats.includes(k)) allCats.push(k);
+  }
+  for (const selId of ['kategori', 'filterAdminKat']) {
+    const sel = el(selId);
+    if (!sel) continue;
+    const prev = sel.value || 'Semua';
+    sel.textContent = '';
+    const optAll = document.createElement('option');
+    optAll.value = 'Semua';
+    optAll.textContent = 'Semua Kategori';
+    sel.appendChild(optAll);
+    for (const c of allCats) {
+      const opt = document.createElement('option');
+      opt.value = c;
+      opt.textContent = c;
+      sel.appendChild(opt);
+    }
+    sel.value = allCats.includes(prev) ? prev : 'Semua';
+  }
+}
+
+function reconcileCartWithProducts() {
+  if (state.cart.length === 0) return;
+  const byId = new Map(state.products.map((p) => [p.id, p]));
+  const nextCart = [];
+  let changed = false;
+  for (const item of state.cart) {
+    const prod = byId.get(item.id);
+    if (!prod || prod.aktif === false || prod.stok <= 0) {
+      changed = true;
+      continue;
+    }
+    const clampedQty = Math.min(item.qty, prod.stok);
+    if (clampedQty !== item.qty || item.harga !== prod.harga || item.nama !== prod.nama) {
+      changed = true;
+    }
+    nextCart.push({
+      id: prod.id,
+      nama: prod.nama,
+      harga: prod.harga,
+      qty: clampedQty,
+    });
+  }
+  if (changed) {
+    state.cart = nextCart;
+    state.activeCheckoutClientTxId = null;
+    renderCart();
+  }
+}
+
 // --- PRODUCTS & KASIR GRID ---
 async function loadProduk(forceAll = false) {
   try {
@@ -434,6 +526,8 @@ async function loadProduk(forceAll = false) {
     const activeOnly = !forceAll && state.posUser?.role !== 'Admin' ? '?activeOnly=1' : '';
     const items = await apiFetch(`/api/produk${activeOnly}`);
     state.products = Array.isArray(items) ? items : [];
+    syncCategoryFilterOptions();
+    reconcileCartWithProducts();
     renderKasirGrid();
     if (state.posUser?.role === 'Admin') {
       renderInventoryStats();
@@ -613,7 +707,7 @@ function getCartTotals() {
   const total = Math.max(0, subtotal - diskon);
   const metode = el('metode').value;
   const rawBayar = Math.max(0, Math.round(Number(el('bayar').value) || 0));
-  const bayar = metode === 'Tunai' ? rawBayar : (rawBayar > 0 ? rawBayar : total);
+  const bayar = metode === 'Tunai' ? rawBayar : Math.max(rawBayar, total);
   const kembalian = Math.max(0, bayar - total);
   return { subtotal, rawDiskon, diskon, total, metode, rawBayar, bayar, kembalian };
 }
@@ -932,7 +1026,7 @@ function renderAdminProductsTable() {
     btnToggle.type = 'button';
     btnToggle.className = p.aktif ? 'btn-green btn-sm' : 'btn-gray btn-sm';
     btnToggle.textContent = p.aktif ? 'Aktif' : 'Nonaktif';
-    btnToggle.addEventListener('click', () => toggleProductActive(p));
+    btnToggle.addEventListener('click', () => toggleProductActive(p, btnToggle));
     tdStatus.appendChild(btnToggle);
 
     const tdAct = document.createElement('td');
@@ -986,7 +1080,15 @@ function openEditProductModal(p) {
   state.removeProductImage = false;
 
   el('pNama').value = p.nama || '';
-  el('pKat').value = p.kategori || 'Fried Chicken';
+  const katSelect = el('pKat');
+  const katVal = p.kategori || 'Fried Chicken';
+  if (!Array.from(katSelect.options).some((opt) => opt.value === katVal)) {
+    const extraOpt = document.createElement('option');
+    extraOpt.value = katVal;
+    extraOpt.textContent = katVal;
+    katSelect.appendChild(extraOpt);
+  }
+  katSelect.value = katVal;
   el('pHarga').value = String(p.harga ?? 0);
   el('pStok').value = String(p.stok ?? 0);
   el('pMinStok').value = String(p.minStok ?? 5);
@@ -1080,7 +1182,8 @@ async function handleSaveProduct(e) {
   }
 }
 
-async function toggleProductActive(p) {
+async function toggleProductActive(p, btnEl = null) {
+  if (btnEl) btnEl.disabled = true;
   try {
     setLoading(true);
     await apiFetch('/api/produk', {
@@ -1092,6 +1195,7 @@ async function toggleProductActive(p) {
   } catch (err) {
     showToast(err.message, 'error');
   } finally {
+    if (btnEl) btnEl.disabled = false;
     setLoading(false);
   }
 }
@@ -1173,7 +1277,7 @@ function populateStockFilterOptions() {
     opt.textContent = p.nama;
     sel.appendChild(opt);
   }
-  sel.value = current;
+  sel.value = state.products.some((p) => p.id === current) ? current : '';
 }
 
 async function loadStockLogs() {
@@ -1560,7 +1664,11 @@ function exportLaporanCsv() {
     showToast('Tidak ada data transaksi untuk diekspor.', 'warning');
     return;
   }
-  const csvCell = (val) => `"${String(val ?? '').replace(/"/g, '""')}"`;
+  const csvCell = (val) => {
+    const raw = String(val ?? '');
+    const safe = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+    return `"${safe.replace(/"/g, '""')}"`;
+  };
   const lines = [
     ['No Struk', 'Tanggal', 'Kasir', 'Pelanggan', 'Item', 'Subtotal', 'Diskon', 'Total', 'Metode', 'Dibayar', 'Kembalian'].join(','),
   ];
@@ -1582,10 +1690,14 @@ function exportLaporanCsv() {
       ].join(',')
     );
   }
+  const storeSlug = String(state.storeSettings?.storeName || 'warung')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '') || 'warung';
   const blob = new Blob(['\uFEFF' + lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
-  a.download = `laporan-SELLAL-${new Date().toISOString().slice(0, 10)}.csv`;
+  a.download = `laporan-${storeSlug}-${new Date().toISOString().slice(0, 10)}.csv`;
   a.click();
   URL.revokeObjectURL(a.href);
   showToast('Laporan CSV berhasil diunduh.', 'success');
@@ -2069,6 +2181,20 @@ async function boot() {
   el('btnSettingsDisconnectPrinter').addEventListener('click', async () => {
     await printerService.disconnect();
     showToast('Koneksi printer diputuskan.', 'info');
+  });
+
+  const modalIds = ['productModal', 'userEditModal', 'receiptModal', 'stockModal', 'printerModal', 'txDetailModal'];
+  modalIds.forEach((mId) => {
+    const overlay = el(mId);
+    if (!overlay) return;
+    overlay.addEventListener('click', (e) => {
+      if (e.target === overlay) overlay.classList.add('hidden');
+    });
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      modalIds.forEach((mId) => el(mId)?.classList.add('hidden'));
+    }
   });
 
   await restoreSession();

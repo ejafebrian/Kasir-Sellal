@@ -55,15 +55,17 @@ function isValidCsrfRequest(req) {
 async function requirePosAuth(req, res, next) {
   try {
     const secret = await ensureSessionSecretLoaded();
-    const headerToken = req.headers['x-pos-token'];
-    const cookieToken = parseCookies(req.headers.cookie).pos_session;
-    const posToken = headerToken || cookieToken;
-    const posUser = verifyPosToken(posToken, secret);
+    const headerToken = typeof req.headers['x-pos-token'] === 'string' ? req.headers['x-pos-token'].trim() : '';
+    const cookieToken = parseCookies(req.headers.cookie).pos_session || '';
+    const headerUser = headerToken ? verifyPosToken(headerToken, secret) : null;
+    const cookieUser = !headerUser && cookieToken ? verifyPosToken(cookieToken, secret) : null;
+    const posUser = headerUser || cookieUser;
     if (!posUser) {
       return res.status(401).json({ message: 'Sesi kasir berakhir. Silakan login kembali.' });
     }
+    const authenticatedViaCookie = !headerUser && Boolean(cookieUser);
     const isMutating = !['GET', 'HEAD', 'OPTIONS'].includes(req.method.toUpperCase());
-    if (!headerToken && isMutating && !isValidCsrfRequest(req)) {
+    if (authenticatedViaCookie && isMutating && !isValidCsrfRequest(req)) {
       return res.status(403).json({ message: 'Permintaan ditolak oleh validasi keamanan (CSRF).' });
     }
     req.posUser = posUser;
@@ -73,9 +75,10 @@ async function requirePosAuth(req, res, next) {
   }
 }
 
-async function requirePosAdmin(req, res, next) {
-  requirePosAuth(req, res, () => {
-    if (req.posUser.role !== 'Admin') {
+function requirePosAdmin(req, res, next) {
+  requirePosAuth(req, res, (err) => {
+    if (err) return next(err);
+    if (!req.posUser || req.posUser.role !== 'Admin') {
       return res.status(403).json({ message: 'Akses ditolak. Fitur ini khusus Admin.' });
     }
     next();
@@ -111,10 +114,11 @@ app.get('/api/session', async (req, res, next) => {
   try {
     res.setHeader('Cache-Control', 'no-store');
     const secret = await ensureSessionSecretLoaded();
-    const headerToken = req.headers['x-pos-token'];
-    const cookieToken = parseCookies(req.headers.cookie).pos_session;
-    const posToken = headerToken || cookieToken;
-    const verified = verifyPosToken(posToken, secret);
+    const headerToken = typeof req.headers['x-pos-token'] === 'string' ? req.headers['x-pos-token'].trim() : '';
+    const cookieToken = parseCookies(req.headers.cookie).pos_session || '';
+    const headerUser = headerToken ? verifyPosToken(headerToken, secret) : null;
+    const cookieUser = !headerUser && cookieToken ? verifyPosToken(cookieToken, secret) : null;
+    const verified = headerUser || cookieUser;
     if (!verified) {
       if (cookieToken) {
         res.setHeader('Set-Cookie', buildPosSessionCookie('', req, 0));
