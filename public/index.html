@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Sistem Kasir &amp; Manajemen Warung</title>
   <meta name="description" content="Sistem Kasir &amp; Manajemen Warung dengan manajemen stok otomatis, laporan penjualan, pengaturan warung, dan printer thermal Bluetooth.">
+  <script src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit" async defer></script>
   <style>
     :root {
       --red: #E31E24;
@@ -943,7 +944,8 @@
           <input id="loginPassword" type="password" autocomplete="current-password" placeholder="Masukkan password" required>
           <button id="btnTogglePass" type="button" class="btn-outline btn-sm" style="width: auto;">Lihat</button>
         </div>
-        <button id="btnLoginSubmit" type="submit" class="btn-red" style="margin-top: 16px;">Masuk Kasir</button>
+        <div id="loginTurnstileContainer" style="margin-top: 14px; display: flex; justify-content: center; min-height: 65px;"></div>
+        <button id="btnLoginSubmit" type="submit" class="btn-red" style="margin-top: 12px;">Masuk Kasir</button>
       </form>
 
       <p style="margin: 16px 0 0; font-size: 12px; color: var(--muted);">powered by <b>pan.tech</b></p>

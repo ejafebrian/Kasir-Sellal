@@ -10,10 +10,14 @@ import {
 import { renderReceiptElement, DEFAULT_SELLAL_LOGO_SVG } from './receipt.js';
 import { printerService } from './printer.js';
 
+const TURNSTILE_SITEKEY = '0x4AAAAAAGsPUmIhvZXYYwS4';
+
 const state = {
   activeTab: 'kasir',
   posUser: null,
   posToken: null,
+  turnstileWidgetId: null,
+  turnstileToken: '',
   storeSettings: {},
   logoDataUrl: '',
   mediaCache: new Map(),
@@ -172,6 +176,56 @@ async function loadPublicStoreBranding() {
   }
 }
 
+// --- TURNSTILE WIDGET LIFECYCLE ---
+function renderLoginTurnstileWidget() {
+  const container = el('loginTurnstileContainer');
+  if (!container || !window.turnstile || typeof window.turnstile.render !== 'function') {
+    return false;
+  }
+  if (state.turnstileWidgetId !== null) {
+    return true;
+  }
+  state.turnstileToken = '';
+  state.turnstileWidgetId = window.turnstile.render(container, {
+    sitekey: TURNSTILE_SITEKEY,
+    action: 'login',
+    theme: 'light',
+    callback: (token) => {
+      state.turnstileToken = token || '';
+    },
+    'expired-callback': () => {
+      state.turnstileToken = '';
+    },
+    'error-callback': () => {
+      state.turnstileToken = '';
+    },
+  });
+  return true;
+}
+
+function initLoginTurnstile() {
+  if (renderLoginTurnstileWidget()) return;
+  let attempts = 0;
+  const timer = setInterval(() => {
+    attempts += 1;
+    if (renderLoginTurnstileWidget() || attempts >= 50) {
+      clearInterval(timer);
+    }
+  }, 200);
+  window.addEventListener('load', () => renderLoginTurnstileWidget(), { once: true });
+}
+
+function resetLoginTurnstile() {
+  state.turnstileToken = '';
+  if (window.turnstile && state.turnstileWidgetId !== null) {
+    try {
+      window.turnstile.reset(state.turnstileWidgetId);
+    } catch {
+      // Ignore if widget is not mounted
+    }
+  }
+}
+
 // --- LOGIN / LOGOUT ---
 async function handlePosLogin(e) {
   e.preventDefault();
@@ -182,6 +236,13 @@ async function handlePosLogin(e) {
     return;
   }
 
+  const hiddenInput = el('loginForm')?.querySelector('input[name="cf-turnstile-response"]');
+  const turnstileToken = state.turnstileToken || hiddenInput?.value || '';
+  if (!turnstileToken) {
+    showToast('Silakan selesaikan verifikasi keamanan terlebih dahulu.', 'warning');
+    return;
+  }
+
   const btn = el('btnLoginSubmit');
   btn.disabled = true;
   btn.textContent = 'Memeriksa...';
@@ -189,7 +250,11 @@ async function handlePosLogin(e) {
     setLoading(true);
     const data = await apiFetch('/api/login', {
       method: 'POST',
-      body: JSON.stringify({ username, password }),
+      body: JSON.stringify({
+        username,
+        password,
+        'cf-turnstile-response': turnstileToken,
+      }),
     });
     state.posUser = {
       username: data.username,
@@ -218,6 +283,7 @@ async function handlePosLogin(e) {
   } catch (err) {
     showToast(err.message, 'error');
   } finally {
+    resetLoginTurnstile();
     btn.disabled = false;
     btn.textContent = 'Masuk Kasir';
     setLoading(false);
@@ -238,6 +304,7 @@ async function logoutPos() {
   el('app').classList.add('hidden');
   el('mobileCartBar').classList.add('hidden');
   el('loginPage').classList.remove('hidden');
+  resetLoginTurnstile();
   loadPublicStoreBranding();
   showToast('Anda telah keluar dari sesi kasir.', 'info');
 }
@@ -1669,6 +1736,7 @@ async function testPrintFlow() {
 // --- INITIALIZE & WIRE EVENTS ---
 async function boot() {
   loadPublicStoreBranding();
+  initLoginTurnstile();
   printerService.onStatusChange(syncPrinterUi);
 
   el('btnTogglePass').addEventListener('click', () => {
