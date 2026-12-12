@@ -1,4 +1,6 @@
-import { kv } from '@vercel/kv';
+import { Redis } from '@upstash/redis';
+const kv = Redis.fromEnv();
+
 export default async function handler(req, res) {
   const { filter } = req.query;
   let data = await kv.get('sellal:transaksi') || [];
@@ -9,4 +11,4 @@ export default async function handler(req, res) {
   const omzet = data.reduce((a, r) => a + (r.total || 0), 0);
   const totalItem = data.reduce((a, r) => a + (r.items?.reduce((x, y) => x + y.qty, 0) || 0), 0);
   res.json({ data, omzet, jml: data.length, totalItem });
-            }
+}
