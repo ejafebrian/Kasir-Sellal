@@ -41,8 +41,9 @@ function clearSavedActiveTab() {
 
 const state = {
   activeTab: 'kasir',
+  posToken: '',
   posUser: null,
-  posToken: null,
+  needsAdminSetup: false,
   turnstileEnabled: false,
   turnstileSiteKey: '',
   turnstileWidgetId: null,
@@ -91,43 +92,11 @@ function sanitizeHttpErrorMessage(status, text, parsedJson) {
   return trimmed ? trimmed.slice(0, 180) : `Permintaan gagal (${status}).`;
 }
 
-let activeSessionRefreshPromise = null;
-
-async function refreshActiveSession() {
-  if (activeSessionRefreshPromise) return activeSessionRefreshPromise;
-  activeSessionRefreshPromise = (async () => {
-    try {
-      const res = await fetch('/api/session', {
-        credentials: 'same-origin',
-        headers: { 'X-Requested-With': 'XMLHttpRequest' },
-      });
-      if (!res.ok) return null;
-      const data = await res.json();
-      if (data && data.authenticated) {
-        state.posUser = {
-          username: data.username,
-          displayName: data.displayName,
-          role: data.role,
-        };
-        state.posToken = data.posToken || null;
-        if (data.storeSettings) state.storeSettings = data.storeSettings;
-        return data;
-      }
-      return null;
-    } catch {
-      return null;
-    } finally {
-      activeSessionRefreshPromise = null;
-    }
-  })();
-  return activeSessionRefreshPromise;
-}
-
-async function apiFetch(url, options = {}, hasRetriedAuth = false) {
+async function apiFetch(url, options = {}) {
   const headers = {
     'X-Requested-With': 'XMLHttpRequest',
     ...(options.body ? { 'Content-Type': 'application/json' } : {}),
-    ...(state.posToken ? { 'X-POS-Token': state.posToken } : {}),
+    ...(state.posToken ? { Authorization: `Bearer ${state.posToken}` } : {}),
     ...(options.headers || {}),
   };
   const res = await fetch(url, {
@@ -145,13 +114,13 @@ async function apiFetch(url, options = {}, hasRetriedAuth = false) {
   if (!res.ok) {
     const isAuthRoute =
       url.startsWith('/api/login') ||
+      url.startsWith('/api/setup-admin') ||
       url.startsWith('/api/session') ||
-      url.startsWith('/api/logout');
-    if (res.status === 401 && state.posUser && !isAuthRoute && !hasRetriedAuth) {
-      const refreshed = await refreshActiveSession();
-      if (refreshed?.authenticated) {
-        return apiFetch(url, options, true);
-      }
+      url.startsWith('/api/logout') ||
+      url.startsWith('/api/store-public');
+    if (res.status === 401 && state.posUser && !isAuthRoute) {
+      state.posToken = '';
+      resetToLoginScreen();
     }
     const err = new Error(sanitizeHttpErrorMessage(res.status, text, data));
     err.status = res.status;
@@ -235,6 +204,21 @@ async function applyStoreBranding() {
   el('printerModalPaper').textContent = s.paperWidth === '80mm' ? '80 mm' : '58 mm';
 }
 
+function getActiveTurnstileContainer() {
+  return state.needsAdminSetup ? el('setupTurnstileContainer') : el('loginTurnstileContainer');
+}
+
+function syncLoginAuthMode() {
+  const needSetup = Boolean(state.needsAdminSetup);
+  el('loginForm')?.classList.toggle('hidden', needSetup);
+  el('adminSetupForm')?.classList.toggle('hidden', !needSetup);
+  if (needSetup) {
+    el('loginTurnstileContainer')?.classList.add('hidden');
+  } else {
+    el('setupTurnstileContainer')?.classList.add('hidden');
+  }
+}
+
 async function loadPublicStoreBranding() {
   if (!state.posUser) {
     renderBrandLogoInto(el('loginLogoBox'), '', DEFAULT_LOGIN_LOGO_SVG, 'Sistem Kasir & Manajemen Warung');
@@ -244,8 +228,15 @@ async function loadPublicStoreBranding() {
   try {
     const pub = await apiFetch('/api/store-public');
     if (pub) {
+      const prevSetup = state.needsAdminSetup;
+      state.needsAdminSetup = Boolean(pub.needsAdminSetup);
       state.turnstileEnabled = Boolean(pub.turnstileEnabled && pub.turnstileSiteKey);
       state.turnstileSiteKey = pub.turnstileSiteKey || '';
+      syncLoginAuthMode();
+      if (prevSetup !== state.needsAdminSetup) {
+        state.turnstileWidgetId = null;
+        state.turnstileToken = '';
+      }
 
       if (!state.posUser) {
         const loginBrand = getSafeLoginBrand(pub.storeName, pub.slogan);
@@ -260,15 +251,16 @@ async function loadPublicStoreBranding() {
           initLoginTurnstile();
         } else {
           el('loginTurnstileContainer')?.classList.add('hidden');
+          el('setupTurnstileContainer')?.classList.add('hidden');
         }
       } else if (state.turnstileEnabled) {
         ensureTurnstileScript();
       }
     }
   } catch {
-    // Non-blocking fallback to default SVG logo
     if (!state.turnstileEnabled) {
       el('loginTurnstileContainer')?.classList.add('hidden');
+      el('setupTurnstileContainer')?.classList.add('hidden');
     }
   }
 }
@@ -277,7 +269,7 @@ async function loadPublicStoreBranding() {
 let turnstilePollTimer = null;
 
 function showTurnstileFallbackHint(msg) {
-  const container = el('loginTurnstileContainer');
+  const container = getActiveTurnstileContainer();
   if (!container || !state.turnstileEnabled) return;
   container.classList.remove('hidden');
   container.textContent = '';
@@ -323,9 +315,10 @@ function ensureTurnstileScript() {
 }
 
 function renderLoginTurnstileWidget() {
-  const container = el('loginTurnstileContainer');
+  const container = getActiveTurnstileContainer();
   if (!state.turnstileEnabled || !state.turnstileSiteKey) {
-    container?.classList.add('hidden');
+    el('loginTurnstileContainer')?.classList.add('hidden');
+    el('setupTurnstileContainer')?.classList.add('hidden');
     return false;
   }
   if (!container) return false;
@@ -391,6 +384,7 @@ function initLoginTurnstile() {
   }
   if (!state.turnstileEnabled || !state.turnstileSiteKey) {
     el('loginTurnstileContainer')?.classList.add('hidden');
+    el('setupTurnstileContainer')?.classList.add('hidden');
     return;
   }
   ensureTurnstileScript();
@@ -412,7 +406,7 @@ function initLoginTurnstile() {
 function resetLoginTurnstile() {
   state.turnstileToken = '';
   if (!state.turnstileEnabled) return;
-  const container = el('loginTurnstileContainer');
+  const container = getActiveTurnstileContainer();
   const hasWidget =
     container?.querySelector('iframe') !== null ||
     container?.querySelector('input[name="cf-turnstile-response"]') !== null;
@@ -432,7 +426,7 @@ function resetLoginTurnstile() {
 
 function resetToLoginScreen({ skipBrandingReload = false } = {}) {
   state.posUser = null;
-  state.posToken = null;
+  state.posToken = '';
   state.cart = [];
   state.products = [];
   state.laporan = null;
@@ -450,6 +444,7 @@ function resetToLoginScreen({ skipBrandingReload = false } = {}) {
   el('app').classList.add('hidden');
   el('mobileCartBar').classList.add('hidden');
   el('loginPage').classList.remove('hidden');
+  syncLoginAuthMode();
 
   if (!skipBrandingReload) {
     if (state.turnstileWidgetId != null) {
@@ -467,7 +462,6 @@ async function enterAuthenticatedApp(data, preferredTab = 'kasir') {
     displayName: data.displayName,
     role: data.role,
   };
-  state.posToken = data.posToken || null;
   state.storeSettings = data.storeSettings || {};
 
   el('loginPassword').value = '';
@@ -527,6 +521,9 @@ async function restoreSession(skipBrandingReload = false) {
   try {
     setLoading(true);
     const session = await apiFetch('/api/session');
+    if (session?.storeSettings) {
+      state.storeSettings = session.storeSettings;
+    }
     if (session && session.authenticated) {
       const savedTab = getSavedActiveTab();
       await enterAuthenticatedApp(session, savedTab);
@@ -534,15 +531,21 @@ async function restoreSession(skipBrandingReload = false) {
     }
     resetToLoginScreen({ skipBrandingReload });
     return false;
-  } catch {
+  } catch (err) {
+    if (state.posUser && !err?.status) {
+      return true;
+    }
     resetToLoginScreen({ skipBrandingReload });
+    if (err?.message) {
+      showToast(err.message, 'warning');
+    }
     return false;
   } finally {
     setLoading(false);
   }
 }
 
-// --- LOGIN / LOGOUT ---
+// --- LOGIN / ADMIN SETUP / LOGOUT ---
 async function handlePosLogin(e) {
   e.preventDefault();
   const username = el('loginUsername').value.trim();
@@ -572,6 +575,7 @@ async function handlePosLogin(e) {
         'cf-turnstile-response': turnstileToken,
       }),
     });
+    state.posToken = data.token || '';
     el('loginUsername').value = '';
     el('loginPassword').value = '';
     await enterAuthenticatedApp(data, 'kasir');
@@ -582,6 +586,52 @@ async function handlePosLogin(e) {
   } finally {
     btn.disabled = false;
     btn.textContent = 'Masuk Kasir';
+    setLoading(false);
+  }
+}
+
+async function handleAdminSetup(e) {
+  e.preventDefault();
+  const username = el('setupAdminUsername').value.trim();
+  const displayName = el('setupAdminDisplayName').value.trim();
+  const password = el('setupAdminPassword').value;
+  if (!username || !displayName || password.length < 6) {
+    showToast('Isi username, nama lengkap, dan password minimal 6 karakter.', 'warning');
+    return;
+  }
+
+  const hiddenInput = el('adminSetupForm')?.querySelector('input[name="cf-turnstile-response"]');
+  const turnstileToken = state.turnstileToken || hiddenInput?.value || '';
+  if (state.turnstileEnabled && !turnstileToken) {
+    showToast('Silakan selesaikan verifikasi keamanan terlebih dahulu.', 'warning');
+    return;
+  }
+
+  const btn = el('btnSetupAdminSubmit');
+  btn.disabled = true;
+  btn.textContent = 'Menyimpan...';
+  try {
+    setLoading(true);
+    const data = await apiFetch('/api/setup-admin', {
+      method: 'POST',
+      body: JSON.stringify({
+        username,
+        displayName,
+        password,
+        'cf-turnstile-response': turnstileToken,
+      }),
+    });
+    state.needsAdminSetup = false;
+    state.posToken = data.token || '';
+    el('setupAdminPassword').value = '';
+    await enterAuthenticatedApp(data, 'kasir');
+    showToast(`Akun Admin "${data.username}" berhasil dibuat!`, 'success');
+  } catch (err) {
+    resetLoginTurnstile();
+    showToast(err.message, 'error');
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Buat Akun Admin & Masuk';
     setLoading(false);
   }
 }
@@ -1889,13 +1939,12 @@ async function downloadLaporanPdf() {
   setLoading(true);
 
   try {
-    const headers = {
-      'X-Requested-With': 'XMLHttpRequest',
-      ...(state.posToken ? { 'X-POS-Token': state.posToken } : {}),
-    };
     const res = await fetch(`/api/laporan/pdf?${params.toString()}`, {
       credentials: 'same-origin',
-      headers,
+      headers: {
+        'X-Requested-With': 'XMLHttpRequest',
+        ...(state.posToken ? { Authorization: `Bearer ${state.posToken}` } : {}),
+      },
     });
 
     if (!res.ok) {
@@ -2175,6 +2224,7 @@ async function boot() {
     el('btnTogglePass').textContent = isPass ? 'Tutup' : 'Lihat';
   });
   el('loginForm').addEventListener('submit', handlePosLogin);
+  el('adminSetupForm')?.addEventListener('submit', handleAdminSetup);
   el('btnLogout').addEventListener('click', logoutPos);
 
   el('tabKasir').addEventListener('click', () => gantiTab('kasir'));
@@ -2443,10 +2493,12 @@ async function boot() {
 
   initPwaExperience();
   try {
-    const publicBrandingPromise = loadPublicStoreBranding();
-    const isAuthenticated = await restoreSession(true);
-    if (!isAuthenticated) {
-      await publicBrandingPromise;
+    const [isAuthenticated] = await Promise.all([
+      restoreSession(true),
+      loadPublicStoreBranding(),
+    ]);
+    if (!isAuthenticated && state.turnstileEnabled && state.turnstileSiteKey) {
+      initLoginTurnstile();
     }
   } finally {
     hideSplashScreen();
