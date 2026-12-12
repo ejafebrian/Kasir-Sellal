@@ -11,6 +11,34 @@ import { renderReceiptElement, DEFAULT_SELLAL_LOGO_SVG } from './receipt.js';
 import { printerService } from './printer.js';
 
 const TURNSTILE_SITEKEY = '0x4AAAAAAGsPUmIhvZXYYwS4';
+const POS_TAB_STORAGE_KEY = 'sellal_active_tab';
+const VALID_TABS = new Set(['kasir', 'produk', 'laporan', 'pengaturan']);
+
+function getSavedActiveTab() {
+  try {
+    const val = window.sessionStorage?.getItem(POS_TAB_STORAGE_KEY) || '';
+    return VALID_TABS.has(val) ? val : 'kasir';
+  } catch {
+    return 'kasir';
+  }
+}
+
+function saveActiveTab(tab) {
+  if (!VALID_TABS.has(tab)) return;
+  try {
+    window.sessionStorage?.setItem(POS_TAB_STORAGE_KEY, tab);
+  } catch {
+    // Ignore storage restriction
+  }
+}
+
+function clearSavedActiveTab() {
+  try {
+    window.sessionStorage?.removeItem(POS_TAB_STORAGE_KEY);
+  } catch {
+    // Ignore storage restriction
+  }
+}
 
 const state = {
   activeTab: 'kasir',
@@ -60,11 +88,16 @@ function sanitizeHttpErrorMessage(status, text, parsedJson) {
 
 async function apiFetch(url, options = {}) {
   const headers = {
+    'X-Requested-With': 'XMLHttpRequest',
     ...(options.body ? { 'Content-Type': 'application/json' } : {}),
     ...(state.posToken ? { 'X-POS-Token': state.posToken } : {}),
     ...(options.headers || {}),
   };
-  const res = await fetch(url, { ...options, headers });
+  const res = await fetch(url, {
+    credentials: 'same-origin',
+    ...options,
+    headers,
+  });
   const text = await res.text();
   let data = null;
   try {
@@ -73,6 +106,15 @@ async function apiFetch(url, options = {}) {
     data = null;
   }
   if (!res.ok) {
+    if (
+      res.status === 401 &&
+      state.posUser &&
+      !url.startsWith('/api/login') &&
+      !url.startsWith('/api/session') &&
+      !url.startsWith('/api/logout')
+    ) {
+      resetToLoginScreen();
+    }
     const err = new Error(sanitizeHttpErrorMessage(res.status, text, data));
     err.status = res.status;
     throw err;
@@ -226,6 +268,72 @@ function resetLoginTurnstile() {
   }
 }
 
+function resetToLoginScreen() {
+  state.posUser = null;
+  state.posToken = null;
+  state.cart = [];
+  state.products = [];
+  state.laporan = null;
+  state.stockLogs = [];
+  clearSavedActiveTab();
+  renderCart();
+  el('app').classList.add('hidden');
+  el('mobileCartBar').classList.add('hidden');
+  el('loginPage').classList.remove('hidden');
+  loadPublicStoreBranding();
+  initLoginTurnstile();
+  resetLoginTurnstile();
+}
+
+async function enterAuthenticatedApp(data, preferredTab = 'kasir') {
+  state.posUser = {
+    username: data.username,
+    displayName: data.displayName,
+    role: data.role,
+  };
+  state.posToken = data.posToken || null;
+  state.storeSettings = data.storeSettings || {};
+
+  el('loginPassword').value = '';
+  el('loginPage').classList.add('hidden');
+  el('app').classList.remove('hidden');
+  el('infoUser').textContent = data.displayName || data.username;
+  el('infoRolePill').textContent = data.role;
+  el('namaKasir').textContent = `Kasir: ${data.username}`;
+
+  const isAdmin = data.role === 'Admin';
+  el('tabProduk').classList.toggle('hidden', !isAdmin);
+  el('tabPengaturan').classList.toggle('hidden', !isAdmin);
+
+  await applyStoreBranding();
+  await loadProduk();
+  await loadLaporan();
+
+  const canAccessTab =
+    VALID_TABS.has(preferredTab) &&
+    (isAdmin || (preferredTab !== 'produk' && preferredTab !== 'pengaturan'));
+  gantiTab(canAccessTab ? preferredTab : 'kasir');
+}
+
+async function restoreSession() {
+  try {
+    setLoading(true);
+    const session = await apiFetch('/api/session');
+    if (session && session.authenticated) {
+      const savedTab = getSavedActiveTab();
+      await enterAuthenticatedApp(session, savedTab);
+      return true;
+    }
+    resetToLoginScreen();
+    return false;
+  } catch {
+    resetToLoginScreen();
+    return false;
+  } finally {
+    setLoading(false);
+  }
+}
+
 // --- LOGIN / LOGOUT ---
 async function handlePosLogin(e) {
   e.preventDefault();
@@ -256,29 +364,7 @@ async function handlePosLogin(e) {
         'cf-turnstile-response': turnstileToken,
       }),
     });
-    state.posUser = {
-      username: data.username,
-      displayName: data.displayName,
-      role: data.role,
-    };
-    state.posToken = data.posToken;
-    state.storeSettings = data.storeSettings || {};
-
-    el('loginPassword').value = '';
-    el('loginPage').classList.add('hidden');
-    el('app').classList.remove('hidden');
-    el('infoUser').textContent = data.displayName || data.username;
-    el('infoRolePill').textContent = data.role;
-    el('namaKasir').textContent = `Kasir: ${data.username}`;
-
-    const isAdmin = data.role === 'Admin';
-    el('tabProduk').classList.toggle('hidden', !isAdmin);
-    el('tabPengaturan').classList.toggle('hidden', !isAdmin);
-
-    await applyStoreBranding();
-    await loadProduk();
-    await loadLaporan();
-    gantiTab('kasir');
+    await enterAuthenticatedApp(data, 'kasir');
     showToast(`Selamat datang, ${data.displayName || data.username}!`, 'success');
   } catch (err) {
     showToast(err.message, 'error');
@@ -297,15 +383,12 @@ async function logoutPos() {
     confirmText: 'Ya, Logout',
   });
   if (!ok) return;
-  state.posUser = null;
-  state.posToken = null;
-  state.cart = [];
-  renderCart();
-  el('app').classList.add('hidden');
-  el('mobileCartBar').classList.add('hidden');
-  el('loginPage').classList.remove('hidden');
-  resetLoginTurnstile();
-  loadPublicStoreBranding();
+  try {
+    await apiFetch('/api/logout', { method: 'POST' });
+  } catch {
+    // Tetap bersihkan sesi client meskipun server tidak merespon
+  }
+  resetToLoginScreen();
   showToast('Anda telah keluar dari sesi kasir.', 'info');
 }
 
@@ -316,6 +399,7 @@ function gantiTab(tab) {
     return;
   }
   state.activeTab = tab;
+  saveActiveTab(tab);
   const map = {
     kasir: ['tabKasir', 'panelKasir'],
     produk: ['tabProduk', 'panelProduk'],
@@ -1735,8 +1819,6 @@ async function testPrintFlow() {
 
 // --- INITIALIZE & WIRE EVENTS ---
 async function boot() {
-  loadPublicStoreBranding();
-  initLoginTurnstile();
   printerService.onStatusChange(syncPrinterUi);
 
   el('btnTogglePass').addEventListener('click', () => {
@@ -1988,6 +2070,8 @@ async function boot() {
     await printerService.disconnect();
     showToast('Koneksi printer diputuskan.', 'info');
   });
+
+  await restoreSession();
 }
 
 boot();

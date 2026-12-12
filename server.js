@@ -2,7 +2,7 @@ import express from 'express';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { ensureSessionSecretLoaded, getMediaAsset, withDbRead } from './lib/_db.js';
-import { verifyPosToken } from './lib/_auth.js';
+import { buildPosSessionCookie, parseCookies, signPosToken, verifyPosToken } from './lib/_auth.js';
 import loginHandler from './lib/login.js';
 import usersHandler from './lib/users.js';
 import produkHandler from './lib/produk.js';
@@ -33,13 +33,38 @@ const wrap = (handler) => async (req, res, next) => {
   }
 };
 
+function isValidCsrfRequest(req) {
+  const xrw = String(req.headers['x-requested-with'] || '').trim().toLowerCase();
+  if (xrw === 'xmlhttprequest') {
+    return true;
+  }
+  const origin = req.headers.origin;
+  const expectedHost = String(req.headers['x-forwarded-host'] || req.headers.host || '')
+    .split(',')[0]
+    .trim()
+    .toLowerCase();
+  if (!origin || !expectedHost) return false;
+  try {
+    const originHost = new URL(origin).host.toLowerCase();
+    return Boolean(originHost) && originHost === expectedHost;
+  } catch {
+    return false;
+  }
+}
+
 async function requirePosAuth(req, res, next) {
   try {
     const secret = await ensureSessionSecretLoaded();
-    const posToken = req.headers['x-pos-token'];
+    const headerToken = req.headers['x-pos-token'];
+    const cookieToken = parseCookies(req.headers.cookie).pos_session;
+    const posToken = headerToken || cookieToken;
     const posUser = verifyPosToken(posToken, secret);
     if (!posUser) {
       return res.status(401).json({ message: 'Sesi kasir berakhir. Silakan login kembali.' });
+    }
+    const isMutating = !['GET', 'HEAD', 'OPTIONS'].includes(req.method.toUpperCase());
+    if (!headerToken && isMutating && !isValidCsrfRequest(req)) {
+      return res.status(403).json({ message: 'Permintaan ditolak oleh validasi keamanan (CSRF).' });
     }
     req.posUser = posUser;
     next();
@@ -81,6 +106,65 @@ app.get('/api/store-public', async (req, res, next) => {
 });
 
 app.post('/api/login', wrap(loginHandler));
+
+app.get('/api/session', async (req, res, next) => {
+  try {
+    res.setHeader('Cache-Control', 'no-store');
+    const secret = await ensureSessionSecretLoaded();
+    const headerToken = req.headers['x-pos-token'];
+    const cookieToken = parseCookies(req.headers.cookie).pos_session;
+    const posToken = headerToken || cookieToken;
+    const verified = verifyPosToken(posToken, secret);
+    if (!verified) {
+      if (cookieToken) {
+        res.setHeader('Set-Cookie', buildPosSessionCookie('', req, 0));
+      }
+      return res.json({ authenticated: false });
+    }
+
+    const result = await withDbRead((db) => ({
+      user: db.users.find((u) => u.username === verified.username),
+      storeSettings: db.storeSettings,
+    }));
+
+    if (!result.user || !result.user.active) {
+      res.setHeader('Set-Cookie', buildPosSessionCookie('', req, 0));
+      return res.json({ authenticated: false });
+    }
+
+    const refreshedToken = signPosToken(
+      {
+        username: result.user.username,
+        displayName: result.user.displayName,
+        role: result.user.role,
+      },
+      secret
+    );
+    res.setHeader('Set-Cookie', buildPosSessionCookie(refreshedToken, req));
+
+    return res.json({
+      authenticated: true,
+      username: result.user.username,
+      displayName: result.user.displayName,
+      role: result.user.role,
+      posToken: refreshedToken,
+      storeSettings: result.storeSettings,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.post('/api/logout', (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const cookieToken = parseCookies(req.headers.cookie).pos_session;
+  const headerToken = req.headers['x-pos-token'];
+  if (cookieToken && !headerToken && !isValidCsrfRequest(req)) {
+    return res.status(403).json({ message: 'Permintaan logout ditolak oleh validasi keamanan.' });
+  }
+  res.setHeader('Set-Cookie', buildPosSessionCookie('', req, 0));
+  return res.json({ ok: true });
+});
 
 app.all('/api/produk', requirePosAuth, wrap(produkHandler));
 app.all('/api/stok', requirePosAdmin, wrap(stokHandler));
