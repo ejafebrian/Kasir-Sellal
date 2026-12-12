@@ -1,65 +1,1309 @@
 <!DOCTYPE html>
 <html lang="id">
 <head>
-<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>SELLAL - Fried Chicken & Ayam Geprek | Kasir PRO</title>
-<link rel="icon" href="/logo.png">
-<style>
-:root{--red:#E31E24;--yellow:#FFC700;--bg:#FFF8E1}
-*{box-sizing:border-box;font-family:'Segoe UI',Arial,sans-serif} body{margin:0;background:var(--bg)}
-header{background:var(--red);color:#fff;padding:12px 18px;display:flex;justify-content:space-between;align-items:center;box-shadow:0 4px 12px rgba(0,0,0,.2);position:sticky;top:0;z-index:10}
-header .brand{display:flex;align-items:center;gap:12px} header img{width:52px;height:52px;object-fit:contain;background:#fff;border-radius:50%;padding:2px}
-header h1{margin:0;font-size:20px;line-height:1} header h1 small{color:var(--yellow);font-size:12px}
-.wrap{display:grid;grid-template-columns:1fr 390px;gap:14px;padding:14px}
-.card{background:#fff;border-radius:16px;padding:14px;box-shadow:0 2px 12px rgba(0,0,0,.08);border-top:5px solid var(--yellow)}
-input,select,button{padding:11px;border-radius:10px;border:1px solid #ddd;width:100%;margin-top:6px;font-size:14px}
-button{cursor:pointer;border:0;font-weight:bold} .flex{display:flex;gap:8px} .flex button{flex:1}
-.btn-red{background:var(--red);color:#fff} .btn-yellow{background:var(--yellow);color:#111} .btn-green{background:#16a34a;color:#fff} .btn-gray{background:#eee;color:#111}
-.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(165px,1fr));gap:10px;margin-top:10px}
-.product{border:2px solid #FFE082;border-radius:14px;padding:12px;text-align:center;cursor:pointer;background:#FFFBEB;position:relative;transition:.15s}
-.product:hover{border-color:var(--red);transform:translateY(-2px)} .product .emoji{font-size:32px} .product b{font-size:14px} .badge{position:absolute;top:6px;right:6px;background:#ef4444;color:#fff;font-size:11px;padding:3px 7px;border-radius:20px} .badge.ok{background:#16a34a} .badge.warn{background:#f59e0b}
-.cart-item{display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px dashed #eee;gap:8px}
-.qty{display:flex;gap:6px;align-items:center;flex-shrink:0} .qty button{width:30px;padding:5px}
-.row{display:flex;justify-content:space-between;margin:6px 0} .total{font-size:22px;font-weight:bold;color:var(--red)}
-.tabs{display:flex;gap:6px;margin-bottom:10px} .tabs button{flex:1} .tabs .active{background:var(--red);color:#fff}
-.hidden{display:none!important} #loginPage{max-width:420px;margin:30px auto;text-align:center;padding:0 14px}
-#loginPage img{width:180px;max-width:80%} .stat{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px} .stat div{background:#FFF3CD;padding:12px;border-radius:12px;text-align:center} .stat b{font-size:19px;display:block;color:var(--red)}
-table{width:100%;border-collapse:collapse;font-size:13px} th,td{padding:8px;border-bottom:1px solid #eee;text-align:left}
-@media(max-width:900px){.wrap{grid-template-columns:1fr} .stat{grid-template-columns:1fr 1fr}}
-@media print{body *{visibility:hidden} #struk, #struk *{visibility:visible} #struk{position:absolute;top:0;left:0;width:100%}}
-</style>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SELLAL - Fried Chicken &amp; Ayam Geprek | Kasir PRO</title>
+  <meta name="description" content="Aplikasi Kasir PRO SELLAL Fried Chicken &amp; Ayam Geprek dengan manajemen stok, laporan penjualan, pengaturan toko, dan printer thermal Bluetooth.">
+  <style>
+    :root {
+      --red: #E31E24;
+      --red-dark: #b91c1c;
+      --yellow: #FFC700;
+      --yellow-soft: #FFF3CD;
+      --bg: #FFF8E1;
+      --card: #FFFFFF;
+      --text: #1F2937;
+      --muted: #6B7280;
+      --green: #16a34a;
+      --amber: #f59e0b;
+      --border: #E5E7EB;
+    }
+
+    * {
+      box-sizing: border-box;
+      font-family: 'Segoe UI', system-ui, -apple-system, Arial, sans-serif;
+    }
+
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    /* Header */
+    header {
+      background: var(--red);
+      color: #fff;
+      padding: 10px 16px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.18);
+      position: sticky;
+      top: 0;
+      z-index: 30;
+    }
+
+    header .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      min-width: 0;
+    }
+
+    .brand-logo-wrap {
+      width: 50px;
+      height: 50px;
+      background: #fff;
+      border-radius: 50%;
+      padding: 3px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      overflow: hidden;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.15);
+    }
+
+    .brand-logo-wrap img,
+    .brand-logo-wrap svg {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      border-radius: 50%;
+    }
+
+    header h1 {
+      margin: 0;
+      font-size: 19px;
+      line-height: 1.15;
+    }
+
+    header h1 small {
+      color: var(--yellow);
+      font-size: 12px;
+      font-weight: 600;
+      display: block;
+    }
+
+    .header-actions {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+
+    .user-chip {
+      background: rgba(255, 255, 255, 0.16);
+      padding: 6px 10px;
+      border-radius: 10px;
+      font-size: 12.5px;
+      font-weight: 600;
+    }
+
+    /* Layout & Cards */
+    .wrap {
+      display: grid;
+      grid-template-columns: 1fr 400px;
+      gap: 14px;
+      padding: 14px;
+      max-width: 1440px;
+      margin: 0 auto;
+    }
+
+    .card {
+      background: var(--card);
+      border-radius: 16px;
+      padding: 16px;
+      box-shadow: 0 2px 12px rgba(0, 0, 0, 0.08);
+      border-top: 5px solid var(--yellow);
+    }
+
+    .subcard {
+      background: #FFFBEB;
+      border: 1px solid #FDE68A;
+      border-radius: 12px;
+      padding: 12px;
+      margin-top: 12px;
+    }
+
+    /* Inputs & Buttons */
+    label {
+      display: block;
+      font-size: 12.5px;
+      font-weight: 600;
+      color: #374151;
+      margin-top: 10px;
+      margin-bottom: 4px;
+    }
+
+    input,
+    select,
+    textarea,
+    button {
+      padding: 10px 12px;
+      border-radius: 10px;
+      border: 1px solid #D1D5DB;
+      width: 100%;
+      font-size: 14px;
+      transition: all 0.18s ease;
+    }
+
+    input:focus,
+    select:focus,
+    textarea:focus {
+      outline: none;
+      border-color: var(--red);
+      box-shadow: 0 0 0 3px rgba(227, 30, 36, 0.14);
+    }
+
+    input.invalid,
+    select.invalid {
+      border-color: #DC2626;
+      background: #FEF2F2;
+    }
+
+    .field-error {
+      color: #DC2626;
+      font-size: 12px;
+      margin-top: 4px;
+      display: block;
+    }
+
+    button {
+      cursor: pointer;
+      border: 0;
+      font-weight: 700;
+      min-height: 44px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+    }
+
+    button:active:not(:disabled) {
+      transform: scale(0.97);
+    }
+
+    button:disabled {
+      opacity: 0.55;
+      cursor: not-allowed;
+    }
+
+    .btn-sm {
+      min-height: 36px;
+      padding: 6px 10px;
+      font-size: 12.5px;
+      width: auto;
+    }
+
+    .btn-auto {
+      width: auto;
+      padding: 8px 14px;
+    }
+
+    .btn-red { background: var(--red); color: #fff; }
+    .btn-red:hover:not(:disabled) { background: var(--red-dark); }
+    .btn-yellow { background: var(--yellow); color: #111; }
+    .btn-yellow:hover:not(:disabled) { background: #eab308; }
+    .btn-green { background: var(--green); color: #fff; }
+    .btn-green:hover:not(:disabled) { background: #15803d; }
+    .btn-gray { background: #E5E7EB; color: #111827; }
+    .btn-gray:hover:not(:disabled) { background: #D1D5DB; }
+    .btn-outline { background: #fff; color: var(--text); border: 1px solid #D1D5DB; }
+    .btn-outline:hover:not(:disabled) { border-color: var(--red); color: var(--red); }
+
+    .flex { display: flex; gap: 8px; align-items: center; }
+    .flex > button, .flex > input, .flex > select { flex: 1; }
+    .flex-wrap { flex-wrap: wrap; }
+
+    /* Tabs */
+    .tabs {
+      display: flex;
+      gap: 6px;
+      margin-bottom: 14px;
+      flex-wrap: wrap;
+    }
+
+    .tabs button {
+      flex: 1;
+      min-width: 110px;
+      background: #F3F4F6;
+      color: #374151;
+    }
+
+    .tabs button.active {
+      background: var(--red);
+      color: #fff;
+      box-shadow: 0 2px 8px rgba(227, 30, 36, 0.25);
+    }
+
+    .subtabs {
+      display: flex;
+      gap: 6px;
+      margin: 10px 0;
+      flex-wrap: wrap;
+    }
+
+    .subtabs button {
+      flex: 1;
+      min-height: 38px;
+      background: #FFFBEB;
+      border: 1px solid #FDE68A;
+      color: #374151;
+    }
+
+    .subtabs button.active {
+      background: var(--yellow);
+      border-color: var(--yellow);
+      color: #111;
+    }
+
+    /* Product Grid */
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(162px, 1fr));
+      gap: 10px;
+      margin-top: 12px;
+    }
+
+    .product {
+      border: 2px solid #FFE082;
+      border-radius: 14px;
+      padding: 10px;
+      text-align: center;
+      cursor: pointer;
+      background: #FFFBEB;
+      position: relative;
+      transition: transform 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: space-between;
+      min-height: 168px;
+      user-select: none;
+    }
+
+    .product:hover:not(.out-of-stock) {
+      border-color: var(--red);
+      transform: translateY(-2px);
+      box-shadow: 0 4px 12px rgba(227, 30, 36, 0.12);
+    }
+
+    .product:active:not(.out-of-stock) {
+      transform: scale(0.97);
+    }
+
+    .product.out-of-stock {
+      opacity: 0.58;
+      cursor: not-allowed;
+      background: #F3F4F6;
+      border-color: #E5E7EB;
+    }
+
+    .product-thumb {
+      width: 68px;
+      height: 68px;
+      border-radius: 12px;
+      object-fit: cover;
+      margin-top: 10px;
+      margin-bottom: 6px;
+      border: 1px solid #FDE68A;
+      background: #fff;
+    }
+
+    .product .emoji {
+      font-size: 36px;
+      margin: 14px 0 6px;
+    }
+
+    .product b {
+      font-size: 13.5px;
+      line-height: 1.25;
+    }
+
+    .badge {
+      position: absolute;
+      top: 6px;
+      right: 6px;
+      background: #ef4444;
+      color: #fff;
+      font-size: 10.5px;
+      font-weight: 700;
+      padding: 3px 8px;
+      border-radius: 20px;
+    }
+
+    .badge.ok { background: var(--green); }
+    .badge.warn { background: var(--amber); color: #111; }
+    .badge.inactive { background: #6B7280; }
+
+    /* Cart */
+    .cart-card {
+      position: sticky;
+      top: 84px;
+      align-self: start;
+    }
+
+    .cart-list {
+      max-height: 290px;
+      overflow-y: auto;
+      margin-top: 8px;
+      padding-right: 4px;
+    }
+
+    .cart-item {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 8px 0;
+      border-bottom: 1px dashed #E5E7EB;
+      gap: 8px;
+    }
+
+    .qty {
+      display: flex;
+      gap: 5px;
+      align-items: center;
+      flex-shrink: 0;
+    }
+
+    .qty button {
+      width: 34px;
+      min-height: 34px;
+      padding: 4px;
+      background: #F3F4F6;
+      color: #111;
+    }
+
+    .row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin: 6px 0;
+      gap: 8px;
+    }
+
+    .total {
+      font-size: 22px;
+      font-weight: 800;
+      color: var(--red);
+    }
+
+    .quick-cash {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 6px;
+      margin-top: 6px;
+    }
+
+    .quick-cash button {
+      min-height: 34px;
+      padding: 5px;
+      font-size: 12px;
+      background: #FFF3CD;
+      color: #92400E;
+      border: 1px solid #FDE68A;
+    }
+
+    /* Stats & Tables */
+    .stat {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 10px;
+    }
+
+    .stat div {
+      background: var(--yellow-soft);
+      padding: 12px;
+      border-radius: 12px;
+      text-align: center;
+      font-size: 12.5px;
+    }
+
+    .stat b {
+      font-size: 17px;
+      display: block;
+      color: var(--red);
+      margin-top: 4px;
+    }
+
+    .table-wrap {
+      overflow-x: auto;
+      margin-top: 10px;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+    }
+
+    th,
+    td {
+      padding: 9px 8px;
+      border-bottom: 1px solid #EEE;
+      text-align: left;
+      vertical-align: middle;
+    }
+
+    th {
+      background: #FFFBEB;
+      font-weight: 700;
+      color: #374151;
+    }
+
+    .tbl-thumb {
+      width: 40px;
+      height: 40px;
+      border-radius: 8px;
+      object-fit: cover;
+      border: 1px solid #E5E7EB;
+    }
+
+    /* Alert banners & Empty States */
+    .alert-banner {
+      background: #FEF3C7;
+      border: 1px solid #F59E0B;
+      color: #92400E;
+      border-radius: 12px;
+      padding: 10px 12px;
+      font-size: 13px;
+      margin-bottom: 10px;
+    }
+
+    .alert-banner.danger {
+      background: #FEE2E2;
+      border-color: #EF4444;
+      color: #991B1B;
+    }
+
+    .alert-banner.info {
+      background: #EFF6FF;
+      border-color: #60A5FA;
+      color: #1E40AF;
+    }
+
+    .empty-state {
+      text-align: center;
+      padding: 28px 14px;
+      color: var(--muted);
+      font-size: 13.5px;
+      background: #FAFAFA;
+      border-radius: 12px;
+      border: 1px dashed #D1D5DB;
+      margin-top: 10px;
+    }
+
+    /* Login Page */
+    #loginPage {
+      max-width: 440px;
+      margin: 28px auto;
+      padding: 0 14px;
+    }
+
+    .login-logo-box {
+      width: 96px;
+      height: 96px;
+      margin: 0 auto 8px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .login-logo-box img,
+    .login-logo-box svg {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+    }
+
+    .cloud-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      margin: 8px 0;
+    }
+
+    .cloud-pill.ok { background: #DCFCE7; color: #166534; }
+    .cloud-pill.warn { background: #FEF3C7; color: #92400E; }
+
+    /* Form grids */
+    .form-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+
+    .form-grid .full {
+      grid-column: 1 / -1;
+    }
+
+    .checkbox-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-top: 10px;
+      font-size: 13.5px;
+      cursor: pointer;
+    }
+
+    .checkbox-row input[type="checkbox"] {
+      width: 18px;
+      height: 18px;
+      margin: 0;
+    }
+
+    .img-preview-box {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin-top: 8px;
+      background: #fff;
+      padding: 8px;
+      border: 1px dashed #D1D5DB;
+      border-radius: 10px;
+    }
+
+    .img-preview-box img {
+      width: 64px;
+      height: 64px;
+      object-fit: cover;
+      border-radius: 8px;
+      background: #F9FAFB;
+    }
+
+    /* Modals & Toasts */
+    .modal-overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(17, 24, 39, 0.58);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 14px;
+      z-index: 60;
+      animation: fadeIn 0.16s ease;
+    }
+
+    .modal-card {
+      background: #fff;
+      border-radius: 16px;
+      padding: 18px;
+      width: 100%;
+      max-width: 480px;
+      max-height: 90vh;
+      overflow-y: auto;
+      box-shadow: 0 20px 45px rgba(0, 0, 0, 0.25);
+      border-top: 5px solid var(--yellow);
+    }
+
+    .confirm-card {
+      max-width: 390px;
+    }
+
+    .toast-container {
+      position: fixed;
+      bottom: 18px;
+      right: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      z-index: 80;
+      max-width: 340px;
+    }
+
+    .toast {
+      background: #1F2937;
+      color: #fff;
+      padding: 11px 14px;
+      border-radius: 12px;
+      font-size: 13.5px;
+      font-weight: 600;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.22);
+      opacity: 0;
+      transform: translateY(8px);
+      transition: all 0.2s ease;
+    }
+
+    .toast.show { opacity: 1; transform: translateY(0); }
+    .toast-success { background: #15803D; }
+    .toast-error { background: #B91C1C; }
+    .toast-warning { background: #B45309; }
+
+    /* Loading Overlay */
+    .loading-bar {
+      height: 3px;
+      width: 100%;
+      background: linear-gradient(90deg, var(--yellow) 0%, #fff 50%, var(--yellow) 100%);
+      background-size: 200% 100%;
+      animation: shimmer 1.1s infinite linear;
+      position: fixed;
+      top: 0;
+      left: 0;
+      z-index: 100;
+    }
+
+    @keyframes shimmer {
+      0% { background-position: 200% 0; }
+      100% { background-position: -200% 0; }
+    }
+
+    @keyframes fadeIn {
+      from { opacity: 0; }
+      to { opacity: 1; }
+    }
+
+    /* Professional Thermal Receipt Styles */
+    .receipt-preview-stage {
+      background: #F3F4F6;
+      padding: 14px;
+      border-radius: 12px;
+      display: flex;
+      justify-content: center;
+      overflow-x: auto;
+      margin: 10px 0;
+    }
+
+    .receipt-paper {
+      background: #fff;
+      color: #000;
+      font-family: 'Courier New', Courier, monospace;
+      font-size: 12px;
+      line-height: 1.38;
+      padding: 12px 10px;
+      box-shadow: 0 2px 10px rgba(0, 0, 0, 0.12);
+    }
+
+    .receipt-paper.paper-58mm {
+      width: 224px;
+      max-width: 100%;
+    }
+
+    .receipt-paper.paper-80mm {
+      width: 304px;
+      max-width: 100%;
+    }
+
+    .rcpt-center { text-align: center; }
+    .rcpt-bold { font-weight: 700; }
+    .rcpt-muted { font-size: 11px; color: #333; }
+    .rcpt-store-name { font-size: 16px; font-weight: 900; margin-top: 4px; }
+    .rcpt-logo-wrap { display: flex; justify-content: center; margin-bottom: 4px; }
+    .rcpt-logo-img { max-width: 72px; max-height: 72px; object-fit: contain; }
+    .rcpt-divider { border-top: 1px dashed #111; margin: 7px 0; }
+    .rcpt-row { display: flex; justify-content: space-between; gap: 8px; align-items: flex-start; }
+    .rcpt-right { text-align: right; white-space: nowrap; flex-shrink: 0; }
+    .rcpt-item { margin-bottom: 5px; }
+    .rcpt-item-name { font-weight: 700; word-break: break-word; }
+    .rcpt-total { font-size: 14px; margin-top: 4px; }
+    .rcpt-footer { margin-top: 4px; font-size: 11px; }
+
+    /* Mobile Cart Bar */
+    .mobile-cart-bar {
+      display: none;
+    }
+
+    .hidden { display: none !important; }
+
+    @media (max-width: 900px) {
+      .wrap {
+        grid-template-columns: 1fr;
+        padding-bottom: 84px;
+      }
+      .cart-card {
+        position: static;
+      }
+      .stat {
+        grid-template-columns: 1fr 1fr;
+      }
+      .form-grid {
+        grid-template-columns: 1fr;
+      }
+      .mobile-cart-bar {
+        position: fixed;
+        bottom: 0;
+        left: 0;
+        right: 0;
+        background: var(--red);
+        color: #fff;
+        padding: 10px 14px;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 10px;
+        z-index: 40;
+        box-shadow: 0 -4px 14px rgba(0, 0, 0, 0.2);
+      }
+    }
+
+    #printRoot {
+      display: none;
+    }
+
+    @media print {
+      body * {
+        visibility: hidden !important;
+      }
+      #printRoot,
+      #printRoot * {
+        visibility: visible !important;
+      }
+      #printRoot {
+        display: block !important;
+        position: absolute;
+        left: 0;
+        top: 0;
+        width: 100%;
+      }
+      #printRoot .receipt-paper {
+        box-shadow: none;
+        margin: 0;
+        padding: 4px;
+      }
+      #printRoot .receipt-paper.paper-58mm {
+        width: 58mm;
+      }
+      #printRoot .receipt-paper.paper-80mm {
+        width: 80mm;
+      }
+    }
+  </style>
 </head>
 <body>
-<div id="loginPage"><div class="card"><img src="/logo.png" alt="SELLAL"><h1 style="margin:8px 0 0;color:var(--red);font-size:28px">SELLAL</h1><p style="margin:0">Fried Chicken & Ayam Geprek<br><b>Kasir PRO</b> • Balapulang, Jawa Tengah</p><input id="user" placeholder="Username: admin / kasir"><input id="pass" type="password" placeholder="Password"><button class="btn-red" onclick="login()">Masuk Kasir 🍗</button><p style="font-size:12px;color:#666">Admin: admin / admin123<br>Kasir: kasir / kasir123</p></div></div>
-<div id="app" class="hidden">
-<header><div class="brand"><img src="/logo.png"><h1>SELLAL<small><br>Fried Chicken & Ayam Geprek</small></h1></div><div style="display:flex;gap:8px;align-items:center"><span id="infoUser" style="font-size:13px"></span><button class="btn-yellow" style="width:auto" onclick="location.reload()">Logout</button></div></header>
-<div class="wrap">
-<div class="card">
-<div class="tabs"><button id="tabKasir" class="active" onclick="gantiTab('kasir')">🛒 Kasir</button><button id="tabProduk" onclick="gantiTab('produk')">📦 Produk</button><button id="tabLaporan" onclick="gantiTab('laporan')">📊 Laporan</button></div>
-<div id="panelKasir"><div class="flex"><input id="cari" placeholder="Cari: geprek, fried chicken..." oninput="loadProduk()"><select id="kategori" onchange="loadProduk()" style="max-width:150px"><option value="Semua">Semua</option><option>Fried Chicken</option><option>Ayam Geprek</option><option>Paket Hemat</option><option>Minuman</option><option>Pelengkap</option></select></div><div id="listProduk" class="grid"></div></div>
-<div id="panelProduk" class="hidden"><h3 style="margin:0">Kelola Menu SELLAL</h3><input id="pNama" placeholder="Nama menu, cth: Ayam Geprek Sambal Korek"><input id="pHarga" type="number" placeholder="Harga"><input id="pStok" type="number" placeholder="Stok"><select id="pKat"><option>Fried Chicken</option><option>Ayam Geprek</option><option>Paket Hemat</option><option>Minuman</option><option>Pelengkap</option></select><button class="btn-red" onclick="simpanProduk()">+ Simpan Menu</button><div id="tabelProduk" style="margin-top:12px"></div></div>
-<div id="panelLaporan" class="hidden"><div class="stat"><div>Omzet<b id="omzetHari">Rp 0</b></div><div>Transaksi<b id="jmlTransaksi">0</b></div><div>Item Terjual<b id="jmlItem">0</b></div></div><div class="flex" style="margin-top:10px"><select id="filterLaporan" onchange="loadLaporan()"><option value="hari">Hari Ini</option><option value="semua">Semua</option></select><button class="btn-green" onclick="exportExcel()">⬇ Export CSV</button></div><div id="tabelLaporan" style="margin-top:12px"></div></div>
-</div>
-<div class="card"><h2 style="margin:0">Keranjang 🧾 <span id="namaKasir" style="font-size:12px;color:var(--red)"></span></h2><div id="keranjang" style="margin-top:10px"></div><div class="row"><span>Subtotal</span><b id="subtotal">Rp 0</b></div><div class="flex" style="align-items:center"><span>Diskon (Rp)</span><input id="diskon" type="number" value="0" oninput="hitung()"></div><div class="row total"><span>Total</span><span id="total">Rp 0</span></div><label>Metode</label><select id="metode"><option>Tunai</option><option>QRIS</option><option>Transfer</option></select><label>Nama Pelanggan</label><input id="pelanggan" placeholder="Nama pelanggan"><label>Uang Dibayar</label><input id="bayar" type="number" oninput="hitung()" placeholder="0"><div class="row"><span>Kembalian</span><b id="kembalian">Rp 0</b></div><div class="flex"><button class="btn-gray" onclick="batal()">Batal</button><button class="btn-green" onclick="checkout()">Bayar & Cetak</button></div><div id="struk" style="margin-top:14px;border-top:2px dashed #000;padding-top:10px;display:none"><center><img src="/logo.png" style="width:80px"><br><b>SELLAL</b><br>Fried Chicken & Ayam Geprek<br>Balapulang, Jawa Tengah<br><span id="strukTanggal"></span><br><span id="strukKasir"></span></center><div id="strukIsi"></div><center>Terima kasih, ditunggu lagi ya! 🍗🔥</center></div></div>
-</div></div>
-<script>
-const API='/api'; let produk=[],cart=[],currentUser=null,editId=null,laporanData=[];
-function rupiah(n){return 'Rp '+(n||0).toLocaleString('id-ID')}
-function emojiFor(n){ n=(n||'').toLowerCase(); if(n.includes('geprek')) return '🌶️🍗'; if(n.includes('paket')) return '🍱'; if(n.includes('teh')) return '🧋'; if(n.includes('nasi')) return '🍚'; return '🍗'; }
-async function login(){ let res=await fetch(API+'/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:document.getElementById('user').value,password:document.getElementById('pass').value})}); let d=await res.json(); if(!res.ok) return alert(d.message); currentUser=d; document.getElementById('loginPage').classList.add('hidden'); document.getElementById('app').classList.remove('hidden'); document.getElementById('infoUser').innerText=d.username+' ('+d.role+')'; document.getElementById('namaKasir').innerText='- '+d.username; loadProduk(); loadLaporan(); }
-function gantiTab(t){ ['Kasir','Produk','Laporan'].forEach(x=>{document.getElementById('panel'+x).classList.add('hidden');document.getElementById('tab'+x).classList.remove('active')}); if(t==='produk'&&currentUser.role!=='Admin') return alert('Hanya Admin!'); let c=t.charAt(0).toUpperCase()+t.slice(1); document.getElementById('panel'+c).classList.remove('hidden'); document.getElementById('tab'+c).classList.add('active'); if(t==='produk') loadProdukTabel(); if(t==='laporan') loadLaporan(); }
-async function loadProduk(){ let res=await fetch(API+'/produk'); produk=await res.json(); let q=document.getElementById('cari').value.toLowerCase(); let kat=document.getElementById('kategori').value; document.getElementById('listProduk').innerHTML=produk.filter(p=>p.nama.toLowerCase().includes(q)&&(kat==='Semua'||p.kategori===kat)).map(p=>{let cls=p.stok==0?'badge':p.stok<5?'badge warn':'badge ok'; let txt=p.stok==0?'HABIS':`Stok: ${p.stok}`; return `<div class="product" onclick="tambahCart(${p.id})"><span class="${cls}">${txt}</span><div class="emoji">${emojiFor(p.nama)}</div><b>${p.nama}</b><br><small>${p.kategori}</small><br><b style="color:var(--red)">${rupiah(p.harga)}</b></div>`}).join('')||'<p>Menu kosong</p>'; }
-async function loadProdukTabel(){ let res=await fetch(API+'/produk'); produk=await res.json(); document.getElementById('tabelProduk').innerHTML='<table><tr><th>Menu</th><th>Harga</th><th>Stok</th><th>Aksi</th></tr>'+produk.map(p=>`<tr><td>${p.nama}<br><small>${p.kategori}</small></td><td>${rupiah(p.harga)}</td><td>${p.stok}</td><td><button class="btn-yellow" onclick="editProduk(${p.id})">Edit</button> <button class="btn-red" onclick="hapusProduk(${p.id})">Hapus</button></td></tr>`).join('')+'</table>'; }
-async function simpanProduk(){ let body={nama:document.getElementById('pNama').value,harga:+document.getElementById('pHarga').value,stok:+document.getElementById('pStok').value,kategori:document.getElementById('pKat').value}; if(!body.nama||!body.harga) return alert('Isi nama & harga!'); if(editId) body.id=editId; await fetch(API+'/produk',{method:editId?'PUT':'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}); editId=null; document.getElementById('pNama').value=''; document.getElementById('pHarga').value=''; document.getElementById('pStok').value=''; loadProduk(); loadProdukTabel(); alert('Menu tersimpan!'); }
-async function editProduk(id){ let p=produk.find(x=>x.id==id); document.getElementById('pNama').value=p.nama; document.getElementById('pHarga').value=p.harga; document.getElementById('pStok').value=p.stok; document.getElementById('pKat').value=p.kategori; editId=id; window.scrollTo(0,0); }
-async function hapusProduk(id){ if(confirm('Hapus menu ini?')){ await fetch(API+'/produk?id='+id,{method:'DELETE'}); loadProduk(); loadProdukTabel(); } }
-function tambahCart(id){ let p=produk.find(x=>x.id==id); if(p.stok<=0) return alert('Stok habis!'); let ada=cart.find(c=>c.id==id); if(ada){ if(ada.qty>=p.stok) return alert('Stok tidak cukup!'); ada.qty++; } else cart.push({...p,qty:1}); hitung(); }
-function ubahQty(i,d){ cart[i].qty+=d; if(cart[i].qty<=0) cart.splice(i,1); hitung(); }
-function hitung(){ let sub=cart.reduce((a,c)=>a+c.harga*c.qty,0); let diskon=+document.getElementById('diskon').value||0; let total=Math.max(0,sub-diskon); let bayar=+document.getElementById('bayar').value||0; document.getElementById('subtotal').innerText=rupiah(sub); document.getElementById('total').innerText=rupiah(total); document.getElementById('kembalian').innerText=rupiah(Math.max(0,bayar-total)); document.getElementById('keranjang').innerHTML=cart.map((c,i)=>`<div class="cart-item"><div><b>${emojiFor(c.nama)} ${c.nama}</b><br><small>${rupiah(c.harga)} x ${c.qty}</small></div><div class="qty"><button onclick="ubahQty(${i},-1)">-</button><b>${c.qty}</b><button onclick="ubahQty(${i},1)">+</button> <b>${rupiah(c.harga*c.qty)}</b></div></div>`).join('')||'<p>Keranjang kosong</p>'; }
-function batal(){ cart=[]; document.getElementById('bayar').value=''; document.getElementById('diskon').value=0; hitung(); }
-async function checkout(){ if(cart.length===0) return alert('Keranjang kosong!'); let total=parseInt(document.getElementById('total').innerText.replace(/[^0-9]/g,''))||0; let bayar=+document.getElementById('bayar').value||0; if(document.getElementById('metode').value==='Tunai'&&bayar<total) return alert('Uang kurang!'); let res=await fetch(API+'/checkout',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({kasir:currentUser.username,pelanggan:document.getElementById('pelanggan').value||'-',total,bayar,kembalian:bayar-total,metode:document.getElementById('metode').value,diskon:+document.getElementById('diskon').value||0,items:cart})}); let d=await res.json(); if(!res.ok) return alert(d.message); let tanggal=new Date().toLocaleString('id-ID'); document.getElementById('strukTanggal').innerText=tanggal; document.getElementById('strukKasir').innerText=`Kasir: ${currentUser.username} | Trx #${String(d.id).slice(-6)}`; document.getElementById('strukIsi').innerHTML=cart.map(c=>`${c.nama} x${c.qty} - ${rupiah(c.harga*c.qty)}`).join('<br>')+`<hr><div class="row"><b>Total</b><b>${rupiah(total)}</b></div><div class="row"><span>Bayar</span><span>${rupiah(bayar)}</span></div><div class="row"><span>Kembalian</span><span>${rupiah(bayar-total)}</span></div>`; document.getElementById('struk').style.display='block'; window.print(); batal(); loadProduk(); loadProdukTabel(); loadLaporan(); }
-async function loadLaporan(){ let f=document.getElementById('filterLaporan').value; let res=await fetch(API+'/laporan?filter='+f); let d=await res.json(); laporanData=d.data; document.getElementById('omzetHari').innerText=rupiah(d.omzet); document.getElementById('jmlTransaksi').innerText=d.jml; document.getElementById('jmlItem').innerText=d.totalItem||0; document.getElementById('tabelLaporan').innerHTML='<table><tr><th>Tanggal</th><th>Kasir</th><th>Total</th><th>Metode</th></tr>'+d.data.map(r=>`<tr><td>${r.created_at}</td><td>${r.kasir}</td><td>${rupiah(r.total)}</td><td>${r.metode}</td></tr>`).join('')+'</table>'; }
-function exportExcel(){ let csv='Tanggal,Kasir,Pelanggan,Total,Metode\n'; laporanData.forEach(r=>{csv+=`"${r.created_at}","${r.kasir}","${r.pelanggan}",${r.total},"${r.metode}"\n`}); let a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'})); a.download='laporan-SELLAL.csv'; a.click(); }
-</script>
+  <div id="globalLoadingBar" class="loading-bar hidden"></div>
+  <div id="printRoot"></div>
+
+  <!-- LOGIN PAGE -->
+  <div id="loginPage">
+    <div class="card" style="text-align: center;">
+      <div id="loginLogoBox" class="login-logo-box"></div>
+      <h1 id="loginStoreTitle" style="margin: 6px 0 0; color: var(--red); font-size: 28px;">SELLAL</h1>
+      <p id="loginStoreSlogan" style="margin: 2px 0 8px; color: #374151;">Fried Chicken &amp; Ayam Geprek<br><b>Kasir PRO</b></p>
+
+      <div id="cloudStatusBox">
+        <div id="cloudBadge" class="cloud-pill warn">Menghubungkan ke Cloud...</div>
+        <div id="cloudConnectSection" class="hidden" style="margin-top: 8px;">
+          <p style="font-size: 13px; color: #4B5563; margin: 0 0 10px;">
+            Hubungkan akun Google Anda untuk mengaktifkan database cloud permanen SELLAL.
+          </p>
+          <button id="btnGoogleSignIn" type="button" class="btn-red">Hubungkan Akun Google</button>
+        </div>
+        <div id="cloudUnauthorizedSection" class="hidden alert-banner danger" style="text-align: left; margin-top: 10px;">
+          <b>Akun Google Belum Terdaftar di Toko</b>
+          <p id="unauthEmailInfo" style="margin: 6px 0;"></p>
+          <p style="margin: 6px 0; font-size: 12px;">Minta Admin toko mendaftarkan UID berikut di menu Pengaturan Toko:</p>
+          <div class="flex">
+            <input id="unauthUidField" readonly style="font-size: 12px; background: #fff;">
+            <button id="btnCopyUid" type="button" class="btn-yellow btn-sm">Salin UID</button>
+          </div>
+          <button id="btnSwitchGoogle" type="button" class="btn-gray btn-sm" style="margin-top: 8px; width: 100%;">Ganti Akun Google</button>
+        </div>
+      </div>
+
+      <form id="loginForm" class="hidden" style="text-align: left; margin-top: 10px;">
+        <label for="loginUsername">Username Kasir / Admin</label>
+        <input id="loginUsername" autocomplete="username" placeholder="Contoh: admin atau kasir" required>
+        <label for="loginPassword">Password</label>
+        <div class="flex">
+          <input id="loginPassword" type="password" autocomplete="current-password" placeholder="Masukkan password" required>
+          <button id="btnTogglePass" type="button" class="btn-outline btn-sm" style="width: auto;">Lihat</button>
+        </div>
+        <button id="btnLoginSubmit" type="submit" class="btn-red" style="margin-top: 14px;">Masuk Kasir 🍗</button>
+        <div style="margin-top: 10px; font-size: 12px; color: var(--muted); text-align: center;">
+          Default: <b>admin</b> / <b>admin123</b> &bull; <b>kasir</b> / <b>kasir123</b>
+          <br>
+          <button id="btnSignOutGoogleLogin" type="button" class="btn-outline btn-sm" style="margin-top: 8px;">Ganti Akun Google</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MAIN POS APP -->
+  <div id="app" class="hidden">
+    <header>
+      <div class="brand">
+        <div id="headerLogoWrap" class="brand-logo-wrap"></div>
+        <div>
+          <h1><span id="headerStoreName">SELLAL</span><small id="headerStoreSlogan">Fried Chicken &amp; Ayam Geprek</small></h1>
+        </div>
+      </div>
+      <div class="header-actions">
+        <button id="btnHeaderPrinter" type="button" class="btn-outline btn-sm" style="background: rgba(255,255,255,0.95);">
+          🖨️ <span id="headerPrinterLabel">Printer: Tidak Terhubung</span>
+        </button>
+        <span id="infoUser" class="user-chip"></span>
+        <button id="btnLogout" type="button" class="btn-yellow btn-sm">Logout</button>
+      </div>
+    </header>
+
+    <div class="wrap">
+      <!-- LEFT MAIN PANEL -->
+      <div class="card">
+        <div class="tabs">
+          <button id="tabKasir" type="button" class="active">🛒 Kasir</button>
+          <button id="tabProduk" type="button" class="hidden">📦 Produk &amp; Stok</button>
+          <button id="tabLaporan" type="button">📊 Laporan</button>
+          <button id="tabPengaturan" type="button" class="hidden">🏪 Pengaturan Toko</button>
+        </div>
+
+        <!-- PANEL KASIR -->
+        <div id="panelKasir">
+          <div class="flex flex-wrap">
+            <input id="cari" placeholder="Cari menu: geprek, fried chicken, paket...">
+            <select id="kategori" style="max-width: 185px;">
+              <option value="Semua">Semua Kategori</option>
+              <option value="Fried Chicken">Fried Chicken</option>
+              <option value="Ayam Geprek">Ayam Geprek</option>
+              <option value="Paket Hemat">Paket Hemat</option>
+              <option value="Minuman">Minuman</option>
+              <option value="Pelengkap">Pelengkap</option>
+            </select>
+          </div>
+          <div id="listProduk" class="grid"></div>
+        </div>
+
+        <!-- PANEL PRODUK & STOK (ADMIN ONLY) -->
+        <div id="panelProduk" class="hidden">
+          <div id="lowStockBanner" class="alert-banner hidden"></div>
+
+          <div class="subtabs">
+            <button id="subTabMenu" type="button" class="active">Kelola Produk</button>
+            <button id="subTabStokLog" type="button">Riwayat Perubahan Stok</button>
+          </div>
+
+          <div id="sectionMenuManage">
+            <div class="subcard">
+              <div class="row" style="margin-top: 0;">
+                <h3 id="produkFormTitle" style="margin: 0;">Tambah Menu Baru</h3>
+                <button id="btnResetProdukForm" type="button" class="btn-gray btn-sm hidden">Batal Edit</button>
+              </div>
+              <form id="produkForm" class="form-grid">
+                <div>
+                  <label for="pNama">Nama Menu *</label>
+                  <input id="pNama" maxlength="120" placeholder="Contoh: Ayam Geprek Sambal Korek" required>
+                </div>
+                <div>
+                  <label for="pKat">Kategori *</label>
+                  <select id="pKat">
+                    <option value="Fried Chicken">Fried Chicken</option>
+                    <option value="Ayam Geprek">Ayam Geprek</option>
+                    <option value="Paket Hemat">Paket Hemat</option>
+                    <option value="Minuman">Minuman</option>
+                    <option value="Pelengkap">Pelengkap</option>
+                  </select>
+                </div>
+                <div>
+                  <label for="pHarga">Harga Jual (Rp) *</label>
+                  <input id="pHarga" type="number" min="0" step="100" placeholder="15000" required>
+                </div>
+                <div>
+                  <label for="pStok">Jumlah Stok *</label>
+                  <input id="pStok" type="number" min="0" step="1" placeholder="50" required>
+                </div>
+                <div>
+                  <label for="pMinStok">Batas Peringatan Stok Menipis</label>
+                  <input id="pMinStok" type="number" min="0" step="1" value="5">
+                </div>
+                <div>
+                  <label for="pFoto">Foto Produk (PNG / JPG / WebP, maks 5MB)</label>
+                  <input id="pFoto" type="file" accept="image/png,image/jpeg,image/webp">
+                </div>
+                <div class="full">
+                  <label for="pDeskripsi">Deskripsi Singkat</label>
+                  <input id="pDeskripsi" maxlength="300" placeholder="Deskripsi menu opsional...">
+                </div>
+                <div id="pFotoPreviewWrap" class="full img-preview-box hidden">
+                  <img id="pFotoPreview" alt="Preview foto produk">
+                  <div style="flex: 1; font-size: 12.5px;">
+                    <b id="pFotoLabel">Foto Produk</b>
+                    <div style="color: var(--muted);">Tersimpan otomatis saat menu disimpan.</div>
+                  </div>
+                  <button id="btnHapusFotoProduk" type="button" class="btn-gray btn-sm">Hapus Foto</button>
+                </div>
+                <div class="full">
+                  <label class="checkbox-row">
+                    <input id="pAktif" type="checkbox" checked>
+                    <span>Produk Aktif (tampil dan dapat dibeli di halaman Kasir)</span>
+                  </label>
+                </div>
+                <div class="full">
+                  <button id="btnSimpanProduk" type="submit" class="btn-red">+ Simpan Menu</button>
+                </div>
+              </form>
+            </div>
+
+            <div class="flex" style="margin-top: 12px;">
+              <input id="cariAdminProduk" placeholder="Filter daftar produk...">
+            </div>
+            <div id="tabelProduk" class="table-wrap"></div>
+          </div>
+
+          <div id="sectionStokLog" class="hidden">
+            <div class="flex flex-wrap" style="margin-top: 8px;">
+              <select id="filterStokProduk">
+                <option value="">Semua Produk</option>
+              </select>
+              <button id="btnRefreshStokLog" type="button" class="btn-yellow btn-auto">Muat Ulang Riwayat</button>
+            </div>
+            <div id="tabelStokLog" class="table-wrap"></div>
+          </div>
+        </div>
+
+        <!-- PANEL LAPORAN -->
+        <div id="panelLaporan" class="hidden">
+          <div class="stat">
+            <div>Total Pendapatan<b id="omzetHari">Rp 0</b></div>
+            <div>Transaksi<b id="jmlTransaksi">0</b></div>
+            <div>Item Terjual<b id="jmlItem">0</b></div>
+            <div>Total Diskon<b id="totalDiskonStat">Rp 0</b></div>
+          </div>
+
+          <div class="flex flex-wrap" style="margin-top: 12px;">
+            <select id="filterLaporan">
+              <option value="hari">Hari Ini</option>
+              <option value="kemarin">Kemarin</option>
+              <option value="7hari">7 Hari Terakhir</option>
+              <option value="bulan">Bulan Ini</option>
+              <option value="semua">Semua Transaksi</option>
+              <option value="custom">Rentang Tanggal Khusus</option>
+            </select>
+            <button id="btnExportCsv" type="button" class="btn-green btn-auto">⬇ Export CSV / Excel</button>
+          </div>
+
+          <div id="customDateWrap" class="flex flex-wrap hidden" style="margin-top: 8px;">
+            <input id="laporanStartDate" type="date">
+            <input id="laporanEndDate" type="date">
+            <button id="btnTerapkanTanggal" type="button" class="btn-red btn-auto">Terapkan</button>
+          </div>
+
+          <div class="subtabs">
+            <button id="subTabTxList" type="button" class="active">Riwayat Transaksi</button>
+            <button id="subTabRekapProduk" type="button">Produk Terlaris</button>
+            <button id="subTabRekapKasir" type="button">Rekap Per Kasir</button>
+            <button id="subTabStokRendah" type="button">Stok Terendah</button>
+          </div>
+
+          <div id="tabelLaporan" class="table-wrap"></div>
+          <div id="tabelRekapProduk" class="table-wrap hidden"></div>
+          <div id="tabelRekapKasir" class="table-wrap hidden"></div>
+          <div id="tabelStokRendah" class="table-wrap hidden"></div>
+        </div>
+
+        <!-- PANEL PENGATURAN TOKO (ADMIN ONLY) -->
+        <div id="panelPengaturan" class="hidden">
+          <h3 style="margin: 0 0 4px;">Pengaturan Toko &amp; Printer</h3>
+          <p style="margin: 0; font-size: 13px; color: var(--muted);">Semua pengaturan tersimpan permanen di cloud dan otomatis digunakan pada struk.</p>
+
+          <form id="settingsForm">
+            <div class="subcard">
+              <h4 style="margin: 0 0 8px;">A. Identitas Toko</h4>
+              <div class="form-grid">
+                <div>
+                  <label for="setStoreName">Nama Toko *</label>
+                  <input id="setStoreName" maxlength="80" required>
+                </div>
+                <div>
+                  <label for="setSlogan">Slogan / Subjudul</label>
+                  <input id="setSlogan" maxlength="120" placeholder="Fried Chicken &amp; Ayam Geprek">
+                </div>
+                <div>
+                  <label for="setOwnerName">Nama Pemilik</label>
+                  <input id="setOwnerName" maxlength="80">
+                </div>
+                <div>
+                  <label for="setPhone">Nomor Telepon / WhatsApp</label>
+                  <input id="setPhone" maxlength="40" placeholder="0812-xxxx-xxxx">
+                </div>
+                <div class="full">
+                  <label for="setAddress">Alamat Lengkap Toko</label>
+                  <input id="setAddress" maxlength="250" placeholder="Balapulang, Jawa Tengah">
+                </div>
+                <div>
+                  <label for="setSocialMedia">Info Media Sosial (Opsional)</label>
+                  <input id="setSocialMedia" maxlength="120" placeholder="@sellal.balapulang">
+                </div>
+                <div>
+                  <label for="setLogoFile">Logo Toko (PNG / JPG / WebP)</label>
+                  <input id="setLogoFile" type="file" accept="image/png,image/jpeg,image/webp">
+                </div>
+                <div id="setLogoPreviewWrap" class="full img-preview-box">
+                  <img id="setLogoPreview" alt="Preview logo toko">
+                  <div style="flex: 1; font-size: 12.5px;">
+                    <b>Logo Struk &amp; Aplikasi</b>
+                    <div id="setLogoHint" style="color: var(--muted);">Gunakan logo berlatar bersih agar tajam saat dicetak.</div>
+                  </div>
+                  <button id="btnResetLogo" type="button" class="btn-gray btn-sm">Gunakan Default</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="subcard">
+              <h4 style="margin: 0 0 8px;">B. Pengaturan Struk</h4>
+              <div class="form-grid">
+                <div>
+                  <label for="setPaperWidth">Ukuran Kertas Printer Thermal</label>
+                  <select id="setPaperWidth">
+                    <option value="58mm">58 mm (32 karakter/baris)</option>
+                    <option value="80mm">80 mm (48 karakter/baris)</option>
+                  </select>
+                </div>
+                <div>
+                  <label for="setThankYou">Pesan Terima Kasih</label>
+                  <input id="setThankYou" maxlength="160">
+                </div>
+                <div class="full">
+                  <label for="setFooter">Teks Footer Struk</label>
+                  <input id="setFooter" maxlength="200">
+                </div>
+                <div class="full">
+                  <label for="setAdditional">Informasi Tambahan (Jam buka / WiFi / Promo)</label>
+                  <input id="setAdditional" maxlength="200">
+                </div>
+                <div class="full">
+                  <label class="checkbox-row"><input id="setShowLogo" type="checkbox"><span>Tampilkan logo di struk</span></label>
+                  <label class="checkbox-row"><input id="setShowAddress" type="checkbox"><span>Tampilkan alamat toko di struk</span></label>
+                  <label class="checkbox-row"><input id="setShowPhone" type="checkbox"><span>Tampilkan nomor telepon di struk</span></label>
+                </div>
+              </div>
+              <div class="flex flex-wrap" style="margin-top: 12px;">
+                <button id="btnSaveSettings" type="submit" class="btn-red">Simpan Pengaturan Toko</button>
+                <button id="btnPreviewSettingsReceipt" type="button" class="btn-yellow">Preview Contoh Struk</button>
+              </div>
+            </div>
+          </form>
+
+          <div class="subcard">
+            <h4 style="margin: 0 0 8px;">C. Printer Thermal Bluetooth (ESC/POS)</h4>
+            <p id="settingsPrinterStatusText" style="margin: 0 0 10px; font-size: 13px;"></p>
+            <div class="flex flex-wrap">
+              <button id="btnSettingsConnectPrinter" type="button" class="btn-green">Hubungkan Printer Bluetooth</button>
+              <button id="btnSettingsTestPrint" type="button" class="btn-yellow">Test Print</button>
+              <button id="btnSettingsDisconnectPrinter" type="button" class="btn-gray">Putuskan Koneksi</button>
+            </div>
+          </div>
+
+          <div class="subcard">
+            <h4 style="margin: 0 0 8px;">D. Manajemen Akun Kasir &amp; Akses Cloud</h4>
+            <form id="userForm" class="form-grid">
+              <div>
+                <label for="uUsername">Username *</label>
+                <input id="uUsername" maxlength="40" placeholder="contoh: kasir2" required>
+              </div>
+              <div>
+                <label for="uDisplayName">Nama Lengkap *</label>
+                <input id="uDisplayName" maxlength="80" placeholder="Nama Kasir" required>
+              </div>
+              <div>
+                <label for="uPassword">Password (min. 6 karakter) *</label>
+                <input id="uPassword" type="password" minlength="6" placeholder="******" required>
+              </div>
+              <div>
+                <label for="uRole">Hak Akses</label>
+                <select id="uRole">
+                  <option value="Kasir">Kasir</option>
+                  <option value="Admin">Admin</option>
+                </select>
+              </div>
+              <div class="full">
+                <button id="btnAddUser" type="submit" class="btn-red">+ Tambah Akun Kasir / Admin</button>
+              </div>
+            </form>
+            <div id="tabelUsers" class="table-wrap"></div>
+
+            <div style="margin-top: 16px; padding-top: 12px; border-top: 1px dashed #D1D5DB;">
+              <h5 style="margin: 0 0 6px;">Akses Email Google Staff (Opsional Multi-Perangkat)</h5>
+              <form id="memberForm" class="form-grid">
+                <div>
+                  <label for="mUid">Firebase UID</label>
+                  <input id="mUid" placeholder="Tempel UID staff">
+                </div>
+                <div>
+                  <label for="mEmail">Email Google</label>
+                  <input id="mEmail" type="email" placeholder="kasir@gmail.com">
+                </div>
+                <div>
+                  <label for="mRole">Role Cloud</label>
+                  <select id="mRole">
+                    <option value="Kasir">Kasir</option>
+                    <option value="Admin">Admin</option>
+                  </select>
+                </div>
+                <div style="display: flex; align-items: flex-end;">
+                  <button type="submit" class="btn-yellow">Daftarkan UID</button>
+                </div>
+              </form>
+              <div id="tabelMembers" class="table-wrap"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- RIGHT CART SIDEBAR -->
+      <div id="cartSection" class="card cart-card">
+        <div class="row" style="margin-top: 0;">
+          <h2 style="margin: 0; font-size: 19px;">Keranjang 🧾</h2>
+          <span id="namaKasir" style="font-size: 12.5px; font-weight: 700; color: var(--red);"></span>
+        </div>
+
+        <div id="keranjang" class="cart-list"></div>
+
+        <div class="row" style="margin-top: 10px;">
+          <span>Subtotal</span>
+          <b id="subtotal">Rp 0</b>
+        </div>
+        <div class="row">
+          <label for="diskon" style="margin: 0;">Diskon (Rp)</label>
+          <input id="diskon" type="number" min="0" value="0" style="max-width: 150px; text-align: right;">
+        </div>
+        <div class="row total">
+          <span>Total</span>
+          <span id="total">Rp 0</span>
+        </div>
+
+        <label for="metode">Metode Pembayaran</label>
+        <select id="metode">
+          <option value="Tunai">Tunai</option>
+          <option value="QRIS">QRIS</option>
+          <option value="Transfer">Transfer</option>
+          <option value="Debit">Debit</option>
+        </select>
+
+        <label for="pelanggan">Nama Pelanggan (Opsional)</label>
+        <input id="pelanggan" maxlength="100" placeholder="Nama pelanggan / Meja">
+
+        <label for="bayar">Uang Dibayar (Rp)</label>
+        <input id="bayar" type="number" min="0" placeholder="0">
+        <div id="quickCashButtons" class="quick-cash">
+          <button type="button" data-cash="exact">Uang Pas</button>
+          <button type="button" data-cash="20000">20rb</button>
+          <button type="button" data-cash="50000">50rb</button>
+          <button type="button" data-cash="100000">100rb</button>
+        </div>
+
+        <div class="row" style="margin-top: 10px;">
+          <span>Kembalian</span>
+          <b id="kembalian" style="font-size: 17px; color: var(--green);">Rp 0</b>
+        </div>
+        <span id="checkoutValidationMsg" class="field-error hidden"></span>
+
+        <div class="flex" style="margin-top: 12px;">
+          <button id="btnBatal" type="button" class="btn-gray">Batal</button>
+          <button id="btnCheckout" type="button" class="btn-green">Bayar &amp; Cetak</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MOBILE FLOATING CART BAR -->
+  <div id="mobileCartBar" class="mobile-cart-bar hidden">
+    <div>
+      <div style="font-size: 12px; opacity: 0.9;"><span id="mobileCartCount">0</span> item di keranjang</div>
+      <b id="mobileCartTotal" style="font-size: 16px;">Rp 0</b>
+    </div>
+    <button id="btnJumpCart" type="button" class="btn-yellow btn-auto">Lihat Keranjang</button>
+  </div>
+
+  <!-- RECEIPT PREVIEW MODAL -->
+  <div id="receiptModal" class="modal-overlay hidden">
+    <div class="modal-card">
+      <div class="row" style="margin-top: 0;">
+        <h3 style="margin: 0;">Preview Struk Transaksi</h3>
+        <button id="btnCloseReceiptModal" type="button" class="btn-gray btn-sm">Tutup</button>
+      </div>
+      <div id="receiptPrintStatusBanner" class="alert-banner info hidden" style="margin-top: 8px;"></div>
+      <div id="receiptPreviewStage" class="receipt-preview-stage"></div>
+      <div class="flex flex-wrap">
+        <button id="btnModalPrintBle" type="button" class="btn-green">Cetak Bluetooth</button>
+        <button id="btnModalPrintBrowser" type="button" class="btn-yellow">Print Browser</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- STOCK ADJUSTMENT MODAL -->
+  <div id="stockModal" class="modal-overlay hidden">
+    <div class="modal-card confirm-card">
+      <div class="row" style="margin-top: 0;">
+        <h3 style="margin: 0;">Atur Stok Produk</h3>
+        <button id="btnCloseStockModal" type="button" class="btn-gray btn-sm">Tutup</button>
+      </div>
+      <p id="stockModalProductName" style="margin: 8px 0; font-weight: 700; color: var(--red);"></p>
+      <p id="stockModalCurrent" style="margin: 0 0 10px; font-size: 13px; color: var(--muted);"></p>
+      <form id="stockAdjustForm">
+        <label for="sMode">Tindakan</label>
+        <select id="sMode">
+          <option value="add">Tambah Stok (+)</option>
+          <option value="subtract">Kurangi Stok (-)</option>
+          <option value="set">Atur Jumlah Stok Pasti (=)</option>
+        </select>
+        <label for="sAmount">Jumlah</label>
+        <input id="sAmount" type="number" min="0" required placeholder="0">
+        <label for="sNote">Catatan Perubahan</label>
+        <input id="sNote" maxlength="200" placeholder="Contoh: Restok bahan pagi / Koreksi fisik">
+        <button id="btnSubmitStockAdjust" type="submit" class="btn-red" style="margin-top: 14px;">Simpan Perubahan Stok</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- PRINTER MODAL -->
+  <div id="printerModal" class="modal-overlay hidden">
+    <div class="modal-card">
+      <div class="row" style="margin-top: 0;">
+        <h3 style="margin: 0;">Printer Thermal Bluetooth</h3>
+        <button id="btnClosePrinterModal" type="button" class="btn-gray btn-sm">Tutup</button>
+      </div>
+      <div id="printerCompatBanner" class="alert-banner info" style="margin-top: 10px;"></div>
+      <div class="subcard">
+        <div class="row" style="margin: 0;">
+          <span>Status Koneksi</span>
+          <b id="printerModalStatus">Tidak Terhubung</b>
+        </div>
+        <div class="row">
+          <span>Ukuran Kertas Aktif</span>
+          <b id="printerModalPaper">58 mm</b>
+        </div>
+      </div>
+      <div class="flex flex-wrap" style="margin-top: 12px;">
+        <button id="btnPrinterConnect" type="button" class="btn-green">Hubungkan Printer</button>
+        <button id="btnPrinterTest" type="button" class="btn-yellow">Test Print</button>
+        <button id="btnPrinterDisconnect" type="button" class="btn-gray">Putuskan</button>
+      </div>
+      <div class="subcard" style="font-size: 12.5px; color: #374151; line-height: 1.5;">
+        <b>Informasi Kompatibilitas Printer:</b>
+        <ul style="margin: 6px 0 0; padding-left: 18px;">
+          <li>Mendukung printer thermal 58 mm &amp; 80 mm dengan <b>Bluetooth Low Energy (BLE GATT)</b> melalui HTTPS di Chrome/Edge.</li>
+          <li>Printer <b>Bluetooth Classic (SPP/RFCOMM)</b> tidak dapat diakses langsung oleh Web Bluetooth API browser; gunakan tombol <b>Print Browser</b> atau aplikasi bridge Android (seperti RawBT / layanan cetak OS).</li>
+          <li>Jika koneksi printer terputus atau gagal mencetak, transaksi kasir tetap tersimpan aman dan struk dapat dicetak ulang kapan saja.</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- TRANSACTION DETAIL MODAL -->
+  <div id="txDetailModal" class="modal-overlay hidden">
+    <div class="modal-card">
+      <div class="row" style="margin-top: 0;">
+        <h3 style="margin: 0;">Detail Transaksi</h3>
+        <button id="btnCloseTxDetailModal" type="button" class="btn-gray btn-sm">Tutup</button>
+      </div>
+      <div id="txDetailContent" style="margin-top: 10px;"></div>
+      <div class="flex" style="margin-top: 12px;">
+        <button id="btnTxDetailReprint" type="button" class="btn-green">Cetak Ulang Struk</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="/js/app.js"></script>
 </body>
-                                                  </html>
+</html>
