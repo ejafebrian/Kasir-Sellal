@@ -1,16 +1,16 @@
 import express from 'express';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { getMediaAsset, withDbRead } from './api/_db.js';
-import { requirePosAdmin, requirePosAuth } from './api/_auth.js';
-import loginHandler from './api/login.js';
-import usersHandler from './api/users.js';
-import produkHandler from './api/produk.js';
-import stokHandler from './api/stok.js';
-import settingsHandler from './api/settings.js';
-import mediaHandler from './api/media.js';
-import checkoutHandler from './api/checkout.js';
-import laporanHandler from './api/laporan.js';
+import { ensureSessionSecretLoaded, getMediaAsset, withDbRead } from './lib/_db.js';
+import { verifyPosToken } from './lib/_auth.js';
+import loginHandler from './lib/login.js';
+import usersHandler from './lib/users.js';
+import produkHandler from './lib/produk.js';
+import stokHandler from './lib/stok.js';
+import settingsHandler from './lib/settings.js';
+import mediaHandler from './lib/media.js';
+import checkoutHandler from './lib/checkout.js';
+import laporanHandler from './lib/laporan.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -32,7 +32,30 @@ const wrap = (handler) => async (req, res, next) => {
   }
 };
 
-// Public branding for login screen (store name, slogan, and logo only)
+async function requirePosAuth(req, res, next) {
+  try {
+    const secret = await ensureSessionSecretLoaded();
+    const posToken = req.headers['x-pos-token'];
+    const posUser = verifyPosToken(posToken, secret);
+    if (!posUser) {
+      return res.status(401).json({ message: 'Sesi kasir berakhir. Silakan login kembali.' });
+    }
+    req.posUser = posUser;
+    next();
+  } catch (err) {
+    next(err);
+  }
+}
+
+async function requirePosAdmin(req, res, next) {
+  requirePosAuth(req, res, () => {
+    if (req.posUser.role !== 'Admin') {
+      return res.status(403).json({ message: 'Akses ditolak. Fitur ini khusus Admin.' });
+    }
+    next();
+  });
+}
+
 app.get('/api/store-public', async (req, res, next) => {
   try {
     const settings = await withDbRead((db) => db.storeSettings);
@@ -41,9 +64,14 @@ app.get('/api/store-public', async (req, res, next) => {
       const asset = await getMediaAsset(settings.logoAssetId);
       logoDataUrl = asset?.dataUrl || '';
     }
+    const rawName = String(settings?.storeName || '').trim();
+    const rawSlogan = String(settings?.slogan || '').trim();
+    const isDefaultBrand = !rawName || /sellal|kasir\s*pro/i.test(rawName);
     res.json({
-      storeName: settings?.storeName || 'SELLAL',
-      slogan: settings?.slogan || 'Fried Chicken & Ayam Geprek',
+      storeName: isDefaultBrand ? 'Sistem Kasir & Manajemen Warung' : rawName,
+      slogan: isDefaultBrand
+        ? 'Masuk ke akun kasir atau admin'
+        : rawSlogan.replace(/sellal|kasir\s*pro/gi, '').trim() || 'Sistem Kasir & Manajemen Warung',
       logoDataUrl,
     });
   } catch (err) {
@@ -51,10 +79,8 @@ app.get('/api/store-public', async (req, res, next) => {
   }
 });
 
-// Direct POS login (no email required)
 app.post('/api/login', wrap(loginHandler));
 
-// Authenticated POS routes
 app.all('/api/produk', requirePosAuth, wrap(produkHandler));
 app.all('/api/stok', requirePosAdmin, wrap(stokHandler));
 app.all('/api/settings', requirePosAuth, wrap(settingsHandler));
@@ -64,7 +90,6 @@ app.all('/api/users', requirePosAdmin, wrap(usersHandler));
 app.post('/api/checkout', requirePosAuth, wrap(checkoutHandler));
 app.get('/api/laporan', requirePosAuth, wrap(laporanHandler));
 
-// Always return JSON 404 for unknown /api routes (never HTML)
 app.use('/api', (req, res) => {
   res.status(404).json({ message: 'Endpoint API tidak ditemukan.' });
 });
@@ -84,6 +109,10 @@ app.use((err, req, res, next) => {
   res.status(500).send('Terjadi kesalahan pada server.');
 });
 
-app.listen(PORT, '0.0.0.0', () => {
-  console.log(`SELLAL Kasir PRO running on http://0.0.0.0:${PORT}`);
-});
+if (!process.env.VERCEL) {
+  app.listen(PORT, '0.0.0.0', () => {
+    console.log(`Kasir PRO server running on http://0.0.0.0:${PORT}`);
+  });
+}
+
+export default app;

@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>SELLAL - Fried Chicken &amp; Ayam Geprek | Kasir PRO</title>
-  <meta name="description" content="Aplikasi Kasir PRO SELLAL Fried Chicken &amp; Ayam Geprek dengan manajemen stok, laporan penjualan, pengaturan toko, dan printer thermal Bluetooth.">
+  <title>Sistem Kasir &amp; Manajemen Warung</title>
+  <meta name="description" content="Sistem Kasir &amp; Manajemen Warung dengan manajemen stok otomatis, laporan penjualan, pengaturan warung, dan printer thermal Bluetooth.">
   <style>
     :root {
       --red: #E31E24;
@@ -120,15 +120,21 @@
     /* Main Workspace Layout */
     .wrap {
       display: grid;
-      grid-template-columns: 1fr 400px;
+      grid-template-columns: minmax(0, 1fr) 400px;
       gap: 16px;
       padding: 16px;
       max-width: 1460px;
       margin: 0 auto;
     }
 
+    .wrap > *,
+    .admin-grid-2 > *,
+    .card {
+      min-width: 0;
+    }
+
     .wrap.full-width {
-      grid-template-columns: 1fr;
+      grid-template-columns: minmax(0, 1fr);
     }
 
     .card {
@@ -452,7 +458,7 @@
     /* KPI Stats */
     .stat {
       display: grid;
-      grid-template-columns: repeat(4, 1fr);
+      grid-template-columns: repeat(4, minmax(0, 1fr));
       gap: 12px;
     }
 
@@ -465,6 +471,7 @@
       font-size: 12.5px;
       color: #4B5563;
       box-shadow: 0 1px 4px rgba(0, 0, 0, 0.04);
+      min-width: 0;
     }
 
     .stat-card b {
@@ -472,10 +479,12 @@
       display: block;
       color: var(--red);
       margin-top: 4px;
+      word-break: break-word;
     }
 
     .table-wrap {
       overflow-x: auto;
+      -webkit-overflow-scrolling: touch;
       margin-top: 10px;
       border: 1px solid #F3F4F6;
       border-radius: 12px;
@@ -767,16 +776,27 @@
     .mobile-cart-bar { display: none; }
     .hidden { display: none !important; }
 
-    @media (max-width: 960px) {
+    @media (max-width: 1180px) {
       .wrap {
-        grid-template-columns: 1fr;
-        padding-bottom: 84px;
+        grid-template-columns: minmax(0, 1fr) 350px;
+        gap: 12px;
+        padding: 12px;
       }
       .admin-grid-2 {
-        grid-template-columns: 1fr;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+      }
+    }
+
+    @media (max-width: 960px) {
+      .wrap {
+        grid-template-columns: minmax(0, 1fr);
+        padding-bottom: 92px;
+      }
+      .admin-grid-2 {
+        grid-template-columns: minmax(0, 1fr);
       }
       .cart-card { position: static; }
-      .stat { grid-template-columns: 1fr 1fr; }
+      .stat { grid-template-columns: repeat(2, minmax(0, 1fr)); }
       .form-grid { grid-template-columns: 1fr; }
       .mobile-cart-bar {
         position: fixed;
@@ -792,6 +812,97 @@
         gap: 10px;
         z-index: 40;
         box-shadow: 0 -4px 14px rgba(0, 0, 0, 0.2);
+      }
+    }
+
+    @media (max-width: 640px) {
+      header {
+        padding: 10px 12px;
+        gap: 8px;
+      }
+      .brand-logo-wrap {
+        width: 42px;
+        height: 42px;
+      }
+      header h1 {
+        font-size: 16px;
+      }
+      .header-actions {
+        width: 100%;
+        justify-content: space-between;
+      }
+      #btnHeaderPrinter {
+        flex: 1 1 auto;
+        min-width: 0;
+        max-width: 100%;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .wrap {
+        padding: 10px 10px 92px;
+        gap: 12px;
+      }
+      .card {
+        padding: 12px;
+        border-radius: 14px;
+      }
+      .tabs {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 6px;
+      }
+      .tabs button {
+        min-width: 0;
+        font-size: 13px;
+        padding: 8px 6px;
+      }
+      .subtabs {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 6px;
+      }
+      .subtabs button {
+        min-width: 0;
+        font-size: 12.5px;
+        padding: 7px 6px;
+      }
+      .grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 8px;
+      }
+      .product {
+        min-height: 152px;
+        padding: 9px;
+      }
+      .stat-card {
+        padding: 11px;
+      }
+      .stat-card b {
+        font-size: 17px;
+      }
+      .flex-wrap > input,
+      .flex-wrap > select,
+      .flex-wrap > button {
+        max-width: 100% !important;
+        min-width: 0;
+        flex: 1 1 100%;
+      }
+      .cart-item {
+        flex-wrap: wrap;
+      }
+      .cart-item > div:first-child {
+        flex: 1 1 100%;
+      }
+      .qty {
+        width: 100%;
+        justify-content: flex-end;
+      }
+      .quick-cash {
+        grid-template-columns: repeat(2, 1fr);
+      }
+      #loginPage {
+        margin: 20px auto;
       }
     }
 
@@ -821,23 +932,21 @@
   <div id="loginPage">
     <div class="card" style="text-align: center; padding: 24px 20px;">
       <div id="loginLogoBox" class="login-logo-box"></div>
-      <h1 id="loginStoreTitle" style="margin: 6px 0 0; color: var(--red); font-size: 28px;">SELLAL</h1>
-      <p id="loginStoreSlogan" style="margin: 2px 0 14px; color: #4B5563;">Fried Chicken &amp; Ayam Geprek<br><b>Kasir PRO</b></p>
+      <h1 id="loginStoreTitle" style="margin: 8px 0 0; color: var(--red); font-size: 21px; line-height: 1.25;">Sistem Kasir &amp; Manajemen Warung</h1>
+      <p id="loginStoreSlogan" style="margin: 4px 0 14px; font-size: 13.5px; color: #4B5563;">Masuk ke akun kasir atau admin</p>
 
       <form id="loginForm" style="text-align: left;">
-        <label for="loginUsername">Username Admin / Kasir</label>
-        <input id="loginUsername" autocomplete="username" placeholder="Contoh: admin atau kasir" required>
+        <label for="loginUsername">Username</label>
+        <input id="loginUsername" autocomplete="username" placeholder="Masukkan username" required>
         <label for="loginPassword">Password</label>
         <div class="flex">
           <input id="loginPassword" type="password" autocomplete="current-password" placeholder="Masukkan password" required>
           <button id="btnTogglePass" type="button" class="btn-outline btn-sm" style="width: auto;">Lihat</button>
         </div>
-        <button id="btnLoginSubmit" type="submit" class="btn-red" style="margin-top: 16px;">Masuk Kasir 🍗</button>
+        <button id="btnLoginSubmit" type="submit" class="btn-red" style="margin-top: 16px;">Masuk Kasir</button>
       </form>
 
-      <div style="margin-top: 14px; font-size: 12.5px; color: var(--muted); background: #FFFBEB; padding: 10px; border-radius: 10px; border: 1px solid #FDE68A;">
-        Akun Default: <b>admin / admin123</b> &bull; <b>kasir / kasir123</b>
-      </div>
+      <p style="margin: 16px 0 0; font-size: 12px; color: var(--muted);">powered by <b>pan.tech</b></p>
     </div>
   </div>
 

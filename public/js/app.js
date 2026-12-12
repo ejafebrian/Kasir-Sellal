@@ -95,26 +95,50 @@ async function loadMediaAsset(assetId) {
   return '';
 }
 
-function renderBrandLogoInto(container, dataUrl) {
+const DEFAULT_LOGIN_LOGO_SVG =
+  '<svg viewBox="0 0 80 80" width="72" height="72" xmlns="http://www.w3.org/2000/svg">' +
+  '<circle cx="40" cy="40" r="38" fill="#E31E24" stroke="#FFC700" stroke-width="4"/>' +
+  '<rect x="22" y="28" width="36" height="24" rx="4" fill="#FFFFFF"/>' +
+  '<rect x="26" y="21" width="28" height="9" rx="2" fill="#FFC700"/>' +
+  '<circle cx="32" cy="40" r="3" fill="#E31E24"/>' +
+  '<circle cx="40" cy="40" r="3" fill="#E31E24"/>' +
+  '<circle cx="48" cy="40" r="3" fill="#E31E24"/>' +
+  '<rect x="28" y="46" width="24" height="3" rx="1.5" fill="#E31E24"/>' +
+  '</svg>';
+
+function renderBrandLogoInto(container, dataUrl, fallbackSvg = DEFAULT_SELLAL_LOGO_SVG, altText = 'Logo Toko') {
   if (!container) return;
   container.textContent = '';
   const safe = safeImageDataUrl(dataUrl);
   if (safe) {
     const img = document.createElement('img');
     img.src = safe;
-    img.alt = state.storeSettings.storeName || 'SELLAL';
+    img.alt = altText;
     container.appendChild(img);
   } else {
-    container.innerHTML = DEFAULT_SELLAL_LOGO_SVG;
+    container.innerHTML = fallbackSvg;
   }
+}
+
+function getSafeLoginBrand(storeName, slogan) {
+  const rawName = String(storeName || '').trim();
+  const rawSlogan = String(slogan || '').trim();
+  const isDefaultBrand = !rawName || /sellal|kasir\s*pro/i.test(rawName);
+  return {
+    title: isDefaultBrand ? 'Sistem Kasir & Manajemen Warung' : rawName,
+    slogan: isDefaultBrand
+      ? 'Masuk ke akun kasir atau admin'
+      : rawSlogan.replace(/sellal|kasir\s*pro/gi, '').trim() || 'Sistem Kasir & Manajemen Warung',
+  };
 }
 
 async function applyStoreBranding() {
   const s = state.storeSettings || {};
   el('headerStoreName').textContent = s.storeName || 'SELLAL';
   el('headerStoreSlogan').textContent = s.slogan || 'Fried Chicken & Ayam Geprek';
-  el('loginStoreTitle').textContent = s.storeName || 'SELLAL';
-  el('loginStoreSlogan').textContent = s.slogan || 'Fried Chicken & Ayam Geprek';
+  const loginBrand = getSafeLoginBrand(s.storeName, s.slogan);
+  el('loginStoreTitle').textContent = loginBrand.title;
+  el('loginStoreSlogan').textContent = loginBrand.slogan;
 
   if (s.logoAssetId && state.posToken) {
     state.logoDataUrl = await loadMediaAsset(s.logoAssetId);
@@ -122,22 +146,25 @@ async function applyStoreBranding() {
     state.logoDataUrl = '';
   }
 
-  renderBrandLogoInto(el('headerLogoWrap'), state.logoDataUrl);
-  renderBrandLogoInto(el('loginLogoBox'), state.logoDataUrl);
+  renderBrandLogoInto(el('headerLogoWrap'), state.logoDataUrl, DEFAULT_SELLAL_LOGO_SVG, s.storeName || 'Logo Toko');
+  renderBrandLogoInto(el('loginLogoBox'), state.logoDataUrl, DEFAULT_LOGIN_LOGO_SVG, loginBrand.title);
   el('printerModalPaper').textContent = s.paperWidth === '80mm' ? '80 mm' : '58 mm';
 }
 
 async function loadPublicStoreBranding() {
-  renderBrandLogoInto(el('loginLogoBox'), '');
+  renderBrandLogoInto(el('loginLogoBox'), '', DEFAULT_LOGIN_LOGO_SVG, 'Sistem Kasir & Manajemen Warung');
+  el('loginStoreTitle').textContent = 'Sistem Kasir & Manajemen Warung';
+  el('loginStoreSlogan').textContent = 'Masuk ke akun kasir atau admin';
   try {
     const pub = await apiFetch('/api/store-public');
     if (pub) {
-      el('loginStoreTitle').textContent = pub.storeName || 'SELLAL';
-      el('loginStoreSlogan').textContent = pub.slogan || 'Fried Chicken & Ayam Geprek';
+      const loginBrand = getSafeLoginBrand(pub.storeName, pub.slogan);
+      el('loginStoreTitle').textContent = loginBrand.title;
+      el('loginStoreSlogan').textContent = loginBrand.slogan;
       const safeLogo = safeImageDataUrl(pub.logoDataUrl);
       if (safeLogo) {
         state.logoDataUrl = safeLogo;
-        renderBrandLogoInto(el('loginLogoBox'), safeLogo);
+        renderBrandLogoInto(el('loginLogoBox'), safeLogo, DEFAULT_LOGIN_LOGO_SVG, loginBrand.title);
       }
     }
   } catch {
@@ -192,7 +219,7 @@ async function handlePosLogin(e) {
     showToast(err.message, 'error');
   } finally {
     btn.disabled = false;
-    btn.textContent = 'Masuk Kasir 🍗';
+    btn.textContent = 'Masuk Kasir';
     setLoading(false);
   }
 }
