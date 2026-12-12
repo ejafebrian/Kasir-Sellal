@@ -275,7 +275,6 @@ async function loadPublicStoreBranding() {
 
 // --- TURNSTILE WIDGET LIFECYCLE ---
 let turnstilePollTimer = null;
-let turnstileRenderPending = false;
 
 function showTurnstileFallbackHint(msg) {
   const container = el('loginTurnstileContainer');
@@ -295,7 +294,6 @@ function showTurnstileFallbackHint(msg) {
   btnRetry.addEventListener('click', () => {
     state.turnstileWidgetId = null;
     state.turnstileToken = '';
-    turnstileRenderPending = false;
     document.querySelector('script[data-turnstile-sdk="1"]')?.remove();
     initLoginTurnstile();
   });
@@ -351,61 +349,46 @@ function renderLoginTurnstileWidget() {
     return false;
   }
 
-  if (el('loginPage')?.classList.contains('hidden')) {
+  if (state.posUser || el('loginPage')?.classList.contains('hidden')) {
     return false;
   }
 
-  const mountWidget = () => {
-    turnstileRenderPending = false;
-    if (!state.turnstileEnabled || !state.turnstileSiteKey || state.posUser) return;
-    if (el('loginPage')?.classList.contains('hidden')) return;
-    const alreadyMounted =
-      container.querySelector('iframe') !== null ||
-      container.querySelector('input[name="cf-turnstile-response"]') !== null;
-    if (state.turnstileWidgetId != null && alreadyMounted) return;
-
-    try {
-      container.textContent = '';
-      state.turnstileToken = '';
-      const widgetId = window.turnstile.render(container, {
-        sitekey: state.turnstileSiteKey,
-        action: 'login',
-        theme: 'light',
-        appearance: 'always',
-        retry: 'auto',
-        callback: (token) => {
-          state.turnstileToken = token || '';
-        },
-        'expired-callback': () => {
-          state.turnstileToken = '';
-        },
-        'error-callback': () => {
-          state.turnstileToken = '';
-        },
-      });
-      state.turnstileWidgetId = widgetId ?? null;
-    } catch {
-      state.turnstileWidgetId = null;
-      showTurnstileFallbackHint('Gagal menampilkan widget keamanan.');
-    }
-  };
-
-  if (turnstileRenderPending) return false;
-  if (typeof window.turnstile.ready === 'function') {
-    turnstileRenderPending = true;
-    try {
-      window.turnstile.ready(mountWidget);
-    } catch {
-      turnstileRenderPending = false;
-      mountWidget();
-    }
-  } else {
-    mountWidget();
+  try {
+    container.textContent = '';
+    state.turnstileToken = '';
+    const widgetId = window.turnstile.render(container, {
+      sitekey: state.turnstileSiteKey,
+      action: 'login',
+      theme: 'light',
+      appearance: 'always',
+      retry: 'auto',
+      callback: (token) => {
+        state.turnstileToken = token || '';
+      },
+      'expired-callback': () => {
+        state.turnstileToken = '';
+      },
+      'error-callback': (errorCode) => {
+        state.turnstileToken = '';
+        state.turnstileWidgetId = null;
+        const codeHint = errorCode ? ` (${errorCode})` : '';
+        showTurnstileFallbackHint(`Verifikasi Cloudflare tidak dapat dimuat${codeHint}.`);
+      },
+    });
+    state.turnstileWidgetId = widgetId ?? null;
+    return state.turnstileWidgetId != null;
+  } catch {
+    state.turnstileWidgetId = null;
+    showTurnstileFallbackHint('Gagal menampilkan widget keamanan.');
+    return false;
   }
-  return true;
 }
 
 function initLoginTurnstile() {
+  if (turnstilePollTimer) {
+    clearInterval(turnstilePollTimer);
+    turnstilePollTimer = null;
+  }
   if (!state.turnstileEnabled || !state.turnstileSiteKey) {
     el('loginTurnstileContainer')?.classList.add('hidden');
     return;
@@ -413,10 +396,6 @@ function initLoginTurnstile() {
   ensureTurnstileScript();
   if (renderLoginTurnstileWidget()) return;
 
-  if (turnstilePollTimer) {
-    clearInterval(turnstilePollTimer);
-    turnstilePollTimer = null;
-  }
   let attempts = 0;
   turnstilePollTimer = setInterval(() => {
     attempts += 1;
@@ -473,8 +452,10 @@ function resetToLoginScreen({ skipBrandingReload = false } = {}) {
   el('loginPage').classList.remove('hidden');
 
   if (!skipBrandingReload) {
+    if (state.turnstileWidgetId != null) {
+      resetLoginTurnstile();
+    }
     loadPublicStoreBranding();
-    resetLoginTurnstile();
   } else if (state.turnstileEnabled && state.turnstileSiteKey) {
     initLoginTurnstile();
   }

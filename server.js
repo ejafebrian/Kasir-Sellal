@@ -26,6 +26,21 @@ app.use((req, res, next) => {
   next();
 });
 
+function extractPublicHostname(raw) {
+  const val = String(raw || '').split(',')[0].trim().toLowerCase();
+  if (!val || /^0x[0-9a-f]+$/i.test(val)) return '';
+  try {
+    const withScheme = val.includes('://') ? val : `https://${val}`;
+    const host = new URL(withScheme).hostname.toLowerCase();
+    if (!host || !host.includes('.') || host === 'localhost' || host === '127.0.0.1') {
+      return '';
+    }
+    return host;
+  } catch {
+    return '';
+  }
+}
+
 const wrap = (handler) => async (req, res, next) => {
   try {
     await handler(req, res);
@@ -97,10 +112,31 @@ app.get('/api/store-public', async (req, res, next) => {
     const rawName = String(settings?.storeName || '').trim();
     const rawSlogan = String(settings?.slogan || '').trim();
     const isDefaultBrand = !rawName || /sellal|kasir\s*pro/i.test(rawName);
-    const turnstileSecret = String(process.env.TURNSTILE_SECRET || process.env.TURNSTILE_SECRET_KEY || '').trim();
-    const turnstileSiteKey = String(process.env.TURNSTILE_SITEKEY || process.env.TURNSTILE_SITE_KEY || '').trim();
+    const turnstileSecret = String(
+      process.env.TURNSTILE_SECRET ||
+      process.env.TURNSTILE_SECRET_KEY ||
+      process.env.CLOUDFLARE_TURNSTILE_SECRET ||
+      process.env.CLOUDFLARE_TURNSTILE_SECRET_KEY ||
+      ''
+    ).trim();
+    const turnstileSiteKey = String(
+      process.env.TURNSTILE_SITEKEY ||
+      process.env.TURNSTILE_SITE_KEY ||
+      process.env.CLOUDFLARE_TURNSTILE_SITEKEY ||
+      process.env.CLOUDFLARE_TURNSTILE_SITE_KEY ||
+      process.env.VITE_TURNSTILE_SITEKEY ||
+      process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY ||
+      ''
+    ).trim();
+    const reqHost = extractPublicHostname(req.headers['x-forwarded-host'] || req.headers.host);
     const hasTurnstileHosts = Boolean(
-      process.env.TURNSTILE_HOSTNAMES || process.env.NG_ALLOWED_HOSTS || process.env.APP_URL || process.env.VERCEL_URL
+      process.env.TURNSTILE_HOSTNAMES ||
+      process.env.NG_ALLOWED_HOSTS ||
+      process.env.APP_URL ||
+      process.env.VERCEL_URL ||
+      process.env.VERCEL_BRANCH_URL ||
+      process.env.VERCEL_PROJECT_PRODUCTION_URL ||
+      reqHost
     );
     const turnstileEnabled = Boolean(turnstileSecret && turnstileSiteKey && hasTurnstileHosts);
     res.json({
