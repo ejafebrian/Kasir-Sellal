@@ -36,13 +36,13 @@
     header {
       background: var(--red);
       color: #fff;
-      padding: 10px 16px;
+      padding: 10px 18px;
       display: flex;
       justify-content: space-between;
       align-items: center;
       gap: 10px;
       flex-wrap: wrap;
-      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.18);
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18);
       position: sticky;
       top: 0;
       z-index: 30;
@@ -98,37 +98,66 @@
     }
 
     .user-chip {
-      background: rgba(255, 255, 255, 0.16);
-      padding: 6px 10px;
+      background: rgba(255, 255, 255, 0.18);
+      padding: 6px 12px;
       border-radius: 10px;
       font-size: 12.5px;
-      font-weight: 600;
+      font-weight: 700;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
     }
 
-    /* Layout & Cards */
+    .role-pill {
+      background: var(--yellow);
+      color: #111;
+      font-size: 11px;
+      padding: 2px 7px;
+      border-radius: 999px;
+      font-weight: 800;
+    }
+
+    /* Main Workspace Layout */
     .wrap {
       display: grid;
       grid-template-columns: 1fr 400px;
-      gap: 14px;
-      padding: 14px;
-      max-width: 1440px;
+      gap: 16px;
+      padding: 16px;
+      max-width: 1460px;
       margin: 0 auto;
+    }
+
+    .wrap.full-width {
+      grid-template-columns: 1fr;
     }
 
     .card {
       background: var(--card);
       border-radius: 16px;
-      padding: 16px;
-      box-shadow: 0 2px 12px rgba(0, 0, 0, 0.08);
+      padding: 18px;
+      box-shadow: 0 3px 14px rgba(0, 0, 0, 0.07);
       border-top: 5px solid var(--yellow);
     }
 
     .subcard {
       background: #FFFBEB;
       border: 1px solid #FDE68A;
-      border-radius: 12px;
-      padding: 12px;
+      border-radius: 14px;
+      padding: 14px;
+    }
+
+    .admin-grid-2 {
+      display: grid;
+      grid-template-columns: 1.15fr 0.85fr;
+      gap: 16px;
+      align-items: start;
       margin-top: 12px;
+    }
+
+    .admin-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
     }
 
     /* Inputs & Buttons */
@@ -161,19 +190,6 @@
       box-shadow: 0 0 0 3px rgba(227, 30, 36, 0.14);
     }
 
-    input.invalid,
-    select.invalid {
-      border-color: #DC2626;
-      background: #FEF2F2;
-    }
-
-    .field-error {
-      color: #DC2626;
-      font-size: 12px;
-      margin-top: 4px;
-      display: block;
-    }
-
     button {
       cursor: pointer;
       border: 0;
@@ -196,14 +212,14 @@
 
     .btn-sm {
       min-height: 36px;
-      padding: 6px 10px;
+      padding: 6px 11px;
       font-size: 12.5px;
       width: auto;
     }
 
     .btn-auto {
       width: auto;
-      padding: 8px 14px;
+      padding: 9px 16px;
     }
 
     .btn-red { background: var(--red); color: #fff; }
@@ -220,20 +236,31 @@
     .flex { display: flex; gap: 8px; align-items: center; }
     .flex > button, .flex > input, .flex > select { flex: 1; }
     .flex-wrap { flex-wrap: wrap; }
+    .justify-between { justify-content: space-between; }
 
     /* Tabs */
     .tabs {
       display: flex;
-      gap: 6px;
-      margin-bottom: 14px;
+      gap: 8px;
+      margin-bottom: 16px;
       flex-wrap: wrap;
+      background: #F9FAFB;
+      padding: 6px;
+      border-radius: 12px;
+      border: 1px solid #F3F4F6;
     }
 
     .tabs button {
       flex: 1;
-      min-width: 110px;
-      background: #F3F4F6;
-      color: #374151;
+      min-width: 120px;
+      background: transparent;
+      color: #4B5563;
+      min-height: 42px;
+    }
+
+    .tabs button:hover:not(.active) {
+      background: #FFF3CD;
+      color: #111;
     }
 
     .tabs button.active {
@@ -245,7 +272,7 @@
     .subtabs {
       display: flex;
       gap: 6px;
-      margin: 10px 0;
+      margin: 12px 0;
       flex-wrap: wrap;
     }
 
@@ -266,15 +293,15 @@
     /* Product Grid */
     .grid {
       display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(162px, 1fr));
-      gap: 10px;
+      grid-template-columns: repeat(auto-fill, minmax(165px, 1fr));
+      gap: 11px;
       margin-top: 12px;
     }
 
     .product {
       border: 2px solid #FFE082;
       border-radius: 14px;
-      padding: 10px;
+      padding: 11px;
       text-align: center;
       cursor: pointer;
       background: #FFFBEB;
@@ -284,7 +311,7 @@
       flex-direction: column;
       align-items: center;
       justify-content: space-between;
-      min-height: 168px;
+      min-height: 170px;
       user-select: none;
     }
 
@@ -310,7 +337,7 @@
       height: 68px;
       border-radius: 12px;
       object-fit: cover;
-      margin-top: 10px;
+      margin-top: 12px;
       margin-bottom: 6px;
       border: 1px solid #FDE68A;
       background: #fff;
@@ -340,7 +367,19 @@
 
     .badge.ok { background: var(--green); }
     .badge.warn { background: var(--amber); color: #111; }
-    .badge.inactive { background: #6B7280; }
+
+    .status-chip {
+      display: inline-block;
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: 11.5px;
+      font-weight: 700;
+    }
+
+    .chip-green { background: #DCFCE7; color: #166534; }
+    .chip-amber { background: #FEF3C7; color: #92400E; }
+    .chip-red { background: #FEE2E2; color: #991B1B; }
+    .chip-gray { background: #F3F4F6; color: #4B5563; }
 
     /* Cart */
     .cart-card {
@@ -410,23 +449,26 @@
       border: 1px solid #FDE68A;
     }
 
-    /* Stats & Tables */
+    /* KPI Stats */
     .stat {
       display: grid;
       grid-template-columns: repeat(4, 1fr);
-      gap: 10px;
+      gap: 12px;
     }
 
-    .stat div {
-      background: var(--yellow-soft);
-      padding: 12px;
-      border-radius: 12px;
-      text-align: center;
+    .stat-card {
+      background: linear-gradient(135deg, #FFFBEB 0%, #FFF3CD 100%);
+      border: 1px solid #FDE68A;
+      padding: 14px;
+      border-radius: 14px;
+      text-align: left;
       font-size: 12.5px;
+      color: #4B5563;
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.04);
     }
 
-    .stat b {
-      font-size: 17px;
+    .stat-card b {
+      font-size: 20px;
       display: block;
       color: var(--red);
       margin-top: 4px;
@@ -435,6 +477,8 @@
     .table-wrap {
       overflow-x: auto;
       margin-top: 10px;
+      border: 1px solid #F3F4F6;
+      border-radius: 12px;
     }
 
     table {
@@ -445,8 +489,8 @@
 
     th,
     td {
-      padding: 9px 8px;
-      border-bottom: 1px solid #EEE;
+      padding: 10px 10px;
+      border-bottom: 1px solid #F3F4F6;
       text-align: left;
       vertical-align: middle;
     }
@@ -455,14 +499,34 @@
       background: #FFFBEB;
       font-weight: 700;
       color: #374151;
+      white-space: nowrap;
+    }
+
+    tbody tr:hover {
+      background: #FFFDF5;
     }
 
     .tbl-thumb {
-      width: 40px;
-      height: 40px;
-      border-radius: 8px;
+      width: 42px;
+      height: 42px;
+      border-radius: 10px;
       object-fit: cover;
-      border: 1px solid #E5E7EB;
+      border: 1px solid #FDE68A;
+      background: #fff;
+      flex-shrink: 0;
+    }
+
+    .tbl-emoji {
+      width: 42px;
+      height: 42px;
+      border-radius: 10px;
+      background: #FFFBEB;
+      border: 1px solid #FDE68A;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 20px;
+      flex-shrink: 0;
     }
 
     /* Alert banners & Empty States */
@@ -471,9 +535,14 @@
       border: 1px solid #F59E0B;
       color: #92400E;
       border-radius: 12px;
-      padding: 10px 12px;
+      padding: 11px 14px;
       font-size: 13px;
-      margin-bottom: 10px;
+      margin-bottom: 12px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
     }
 
     .alert-banner.danger {
@@ -499,10 +568,17 @@
       margin-top: 10px;
     }
 
+    .field-error {
+      color: #DC2626;
+      font-size: 12px;
+      margin-top: 4px;
+      display: block;
+    }
+
     /* Login Page */
     #loginPage {
-      max-width: 440px;
-      margin: 28px auto;
+      max-width: 430px;
+      margin: 34px auto;
       padding: 0 14px;
     }
 
@@ -521,20 +597,6 @@
       height: 100%;
       object-fit: contain;
     }
-
-    .cloud-pill {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      padding: 6px 12px;
-      border-radius: 999px;
-      font-size: 12px;
-      font-weight: 600;
-      margin: 8px 0;
-    }
-
-    .cloud-pill.ok { background: #DCFCE7; color: #166534; }
-    .cloud-pill.warn { background: #FEF3C7; color: #92400E; }
 
     /* Form grids */
     .form-grid {
@@ -568,16 +630,16 @@
       gap: 12px;
       margin-top: 8px;
       background: #fff;
-      padding: 8px;
+      padding: 10px;
       border: 1px dashed #D1D5DB;
       border-radius: 10px;
     }
 
     .img-preview-box img {
-      width: 64px;
-      height: 64px;
+      width: 60px;
+      height: 60px;
       object-fit: cover;
-      border-radius: 8px;
+      border-radius: 10px;
       background: #F9FAFB;
     }
 
@@ -599,7 +661,7 @@
       border-radius: 16px;
       padding: 18px;
       width: 100%;
-      max-width: 480px;
+      max-width: 540px;
       max-height: 90vh;
       overflow-y: auto;
       box-shadow: 0 20px 45px rgba(0, 0, 0, 0.25);
@@ -607,7 +669,7 @@
     }
 
     .confirm-card {
-      max-width: 390px;
+      max-width: 400px;
     }
 
     .toast-container {
@@ -642,7 +704,6 @@
     .toast-error { background: #B91C1C; }
     .toast-warning { background: #B45309; }
 
-    /* Loading Overlay */
     .loading-bar {
       height: 3px;
       width: 100%;
@@ -665,7 +726,7 @@
       to { opacity: 1; }
     }
 
-    /* Professional Thermal Receipt Styles */
+    /* Thermal Receipt Styles */
     .receipt-preview-stage {
       background: #F3F4F6;
       padding: 14px;
@@ -686,15 +747,8 @@
       box-shadow: 0 2px 10px rgba(0, 0, 0, 0.12);
     }
 
-    .receipt-paper.paper-58mm {
-      width: 224px;
-      max-width: 100%;
-    }
-
-    .receipt-paper.paper-80mm {
-      width: 304px;
-      max-width: 100%;
-    }
+    .receipt-paper.paper-58mm { width: 224px; max-width: 100%; }
+    .receipt-paper.paper-80mm { width: 304px; max-width: 100%; }
 
     .rcpt-center { text-align: center; }
     .rcpt-bold { font-weight: 700; }
@@ -710,27 +764,20 @@
     .rcpt-total { font-size: 14px; margin-top: 4px; }
     .rcpt-footer { margin-top: 4px; font-size: 11px; }
 
-    /* Mobile Cart Bar */
-    .mobile-cart-bar {
-      display: none;
-    }
-
+    .mobile-cart-bar { display: none; }
     .hidden { display: none !important; }
 
-    @media (max-width: 900px) {
+    @media (max-width: 960px) {
       .wrap {
         grid-template-columns: 1fr;
         padding-bottom: 84px;
       }
-      .cart-card {
-        position: static;
-      }
-      .stat {
-        grid-template-columns: 1fr 1fr;
-      }
-      .form-grid {
+      .admin-grid-2 {
         grid-template-columns: 1fr;
       }
+      .cart-card { position: static; }
+      .stat { grid-template-columns: 1fr 1fr; }
+      .form-grid { grid-template-columns: 1fr; }
       .mobile-cart-bar {
         position: fixed;
         bottom: 0;
@@ -748,18 +795,11 @@
       }
     }
 
-    #printRoot {
-      display: none;
-    }
+    #printRoot { display: none; }
 
     @media print {
-      body * {
-        visibility: hidden !important;
-      }
-      #printRoot,
-      #printRoot * {
-        visibility: visible !important;
-      }
+      body * { visibility: hidden !important; }
+      #printRoot, #printRoot * { visibility: visible !important; }
       #printRoot {
         display: block !important;
         position: absolute;
@@ -767,17 +807,9 @@
         top: 0;
         width: 100%;
       }
-      #printRoot .receipt-paper {
-        box-shadow: none;
-        margin: 0;
-        padding: 4px;
-      }
-      #printRoot .receipt-paper.paper-58mm {
-        width: 58mm;
-      }
-      #printRoot .receipt-paper.paper-80mm {
-        width: 80mm;
-      }
+      #printRoot .receipt-paper { box-shadow: none; margin: 0; padding: 4px; }
+      #printRoot .receipt-paper.paper-58mm { width: 58mm; }
+      #printRoot .receipt-paper.paper-80mm { width: 80mm; }
     }
   </style>
 </head>
@@ -785,48 +817,27 @@
   <div id="globalLoadingBar" class="loading-bar hidden"></div>
   <div id="printRoot"></div>
 
-  <!-- LOGIN PAGE -->
+  <!-- LOGIN PAGE (DIRECT POS AUTH, NO EMAIL REQUIRED) -->
   <div id="loginPage">
-    <div class="card" style="text-align: center;">
+    <div class="card" style="text-align: center; padding: 24px 20px;">
       <div id="loginLogoBox" class="login-logo-box"></div>
       <h1 id="loginStoreTitle" style="margin: 6px 0 0; color: var(--red); font-size: 28px;">SELLAL</h1>
-      <p id="loginStoreSlogan" style="margin: 2px 0 8px; color: #374151;">Fried Chicken &amp; Ayam Geprek<br><b>Kasir PRO</b></p>
+      <p id="loginStoreSlogan" style="margin: 2px 0 14px; color: #4B5563;">Fried Chicken &amp; Ayam Geprek<br><b>Kasir PRO</b></p>
 
-      <div id="cloudStatusBox">
-        <div id="cloudBadge" class="cloud-pill warn">Menghubungkan ke Cloud...</div>
-        <div id="cloudConnectSection" class="hidden" style="margin-top: 8px;">
-          <p style="font-size: 13px; color: #4B5563; margin: 0 0 10px;">
-            Hubungkan akun Google Anda untuk mengaktifkan database cloud permanen SELLAL.
-          </p>
-          <button id="btnGoogleSignIn" type="button" class="btn-red">Hubungkan Akun Google</button>
-        </div>
-        <div id="cloudUnauthorizedSection" class="hidden alert-banner danger" style="text-align: left; margin-top: 10px;">
-          <b>Akun Google Belum Terdaftar di Toko</b>
-          <p id="unauthEmailInfo" style="margin: 6px 0;"></p>
-          <p style="margin: 6px 0; font-size: 12px;">Minta Admin toko mendaftarkan UID berikut di menu Pengaturan Toko:</p>
-          <div class="flex">
-            <input id="unauthUidField" readonly style="font-size: 12px; background: #fff;">
-            <button id="btnCopyUid" type="button" class="btn-yellow btn-sm">Salin UID</button>
-          </div>
-          <button id="btnSwitchGoogle" type="button" class="btn-gray btn-sm" style="margin-top: 8px; width: 100%;">Ganti Akun Google</button>
-        </div>
-      </div>
-
-      <form id="loginForm" class="hidden" style="text-align: left; margin-top: 10px;">
-        <label for="loginUsername">Username Kasir / Admin</label>
+      <form id="loginForm" style="text-align: left;">
+        <label for="loginUsername">Username Admin / Kasir</label>
         <input id="loginUsername" autocomplete="username" placeholder="Contoh: admin atau kasir" required>
         <label for="loginPassword">Password</label>
         <div class="flex">
           <input id="loginPassword" type="password" autocomplete="current-password" placeholder="Masukkan password" required>
           <button id="btnTogglePass" type="button" class="btn-outline btn-sm" style="width: auto;">Lihat</button>
         </div>
-        <button id="btnLoginSubmit" type="submit" class="btn-red" style="margin-top: 14px;">Masuk Kasir 🍗</button>
-        <div style="margin-top: 10px; font-size: 12px; color: var(--muted); text-align: center;">
-          Default: <b>admin</b> / <b>admin123</b> &bull; <b>kasir</b> / <b>kasir123</b>
-          <br>
-          <button id="btnSignOutGoogleLogin" type="button" class="btn-outline btn-sm" style="margin-top: 8px;">Ganti Akun Google</button>
-        </div>
+        <button id="btnLoginSubmit" type="submit" class="btn-red" style="margin-top: 16px;">Masuk Kasir 🍗</button>
       </form>
+
+      <div style="margin-top: 14px; font-size: 12.5px; color: var(--muted); background: #FFFBEB; padding: 10px; border-radius: 10px; border: 1px solid #FDE68A;">
+        Akun Default: <b>admin / admin123</b> &bull; <b>kasir / kasir123</b>
+      </div>
     </div>
   </div>
 
@@ -840,16 +851,19 @@
         </div>
       </div>
       <div class="header-actions">
-        <button id="btnHeaderPrinter" type="button" class="btn-outline btn-sm" style="background: rgba(255,255,255,0.95);">
+        <button id="btnHeaderPrinter" type="button" class="btn-outline btn-sm" style="background: rgba(255,255,255,0.96);">
           🖨️ <span id="headerPrinterLabel">Printer: Tidak Terhubung</span>
         </button>
-        <span id="infoUser" class="user-chip"></span>
+        <span class="user-chip">
+          <span id="infoUser"></span>
+          <span id="infoRolePill" class="role-pill"></span>
+        </span>
         <button id="btnLogout" type="button" class="btn-yellow btn-sm">Logout</button>
       </div>
     </header>
 
-    <div class="wrap">
-      <!-- LEFT MAIN PANEL -->
+    <div id="mainWrap" class="wrap">
+      <!-- LEFT / MAIN WORKSPACE -->
       <div class="card">
         <div class="tabs">
           <button id="tabKasir" type="button" class="active">🛒 Kasir</button>
@@ -862,7 +876,7 @@
         <div id="panelKasir">
           <div class="flex flex-wrap">
             <input id="cari" placeholder="Cari menu: geprek, fried chicken, paket...">
-            <select id="kategori" style="max-width: 185px;">
+            <select id="kategori" style="max-width: 190px;">
               <option value="Semua">Semua Kategori</option>
               <option value="Fried Chicken">Fried Chicken</option>
               <option value="Ayam Geprek">Ayam Geprek</option>
@@ -874,85 +888,41 @@
           <div id="listProduk" class="grid"></div>
         </div>
 
-        <!-- PANEL PRODUK & STOK (ADMIN ONLY) -->
+        <!-- PANEL PRODUK & STOK (ADMIN ONLY - FULL WIDTH SPACIOUS UX) -->
         <div id="panelProduk" class="hidden">
+          <div class="stat" style="margin-bottom: 14px;">
+            <div class="stat-card">Total Menu<b id="invTotalMenu">0</b></div>
+            <div class="stat-card">Menu Aktif<b id="invActiveMenu" style="color: var(--green);">0</b></div>
+            <div class="stat-card">Stok Menipis<b id="invLowStock" style="color: #D97706;">0</b></div>
+            <div class="stat-card">Stok Habis<b id="invOutStock">0</b></div>
+          </div>
+
           <div id="lowStockBanner" class="alert-banner hidden"></div>
 
           <div class="subtabs">
-            <button id="subTabMenu" type="button" class="active">Kelola Produk</button>
+            <button id="subTabMenu" type="button" class="active">Daftar &amp; Kelola Menu</button>
             <button id="subTabStokLog" type="button">Riwayat Perubahan Stok</button>
           </div>
 
           <div id="sectionMenuManage">
-            <div class="subcard">
-              <div class="row" style="margin-top: 0;">
-                <h3 id="produkFormTitle" style="margin: 0;">Tambah Menu Baru</h3>
-                <button id="btnResetProdukForm" type="button" class="btn-gray btn-sm hidden">Batal Edit</button>
-              </div>
-              <form id="produkForm" class="form-grid">
-                <div>
-                  <label for="pNama">Nama Menu *</label>
-                  <input id="pNama" maxlength="120" placeholder="Contoh: Ayam Geprek Sambal Korek" required>
-                </div>
-                <div>
-                  <label for="pKat">Kategori *</label>
-                  <select id="pKat">
-                    <option value="Fried Chicken">Fried Chicken</option>
-                    <option value="Ayam Geprek">Ayam Geprek</option>
-                    <option value="Paket Hemat">Paket Hemat</option>
-                    <option value="Minuman">Minuman</option>
-                    <option value="Pelengkap">Pelengkap</option>
-                  </select>
-                </div>
-                <div>
-                  <label for="pHarga">Harga Jual (Rp) *</label>
-                  <input id="pHarga" type="number" min="0" step="100" placeholder="15000" required>
-                </div>
-                <div>
-                  <label for="pStok">Jumlah Stok *</label>
-                  <input id="pStok" type="number" min="0" step="1" placeholder="50" required>
-                </div>
-                <div>
-                  <label for="pMinStok">Batas Peringatan Stok Menipis</label>
-                  <input id="pMinStok" type="number" min="0" step="1" value="5">
-                </div>
-                <div>
-                  <label for="pFoto">Foto Produk (PNG / JPG / WebP, maks 5MB)</label>
-                  <input id="pFoto" type="file" accept="image/png,image/jpeg,image/webp">
-                </div>
-                <div class="full">
-                  <label for="pDeskripsi">Deskripsi Singkat</label>
-                  <input id="pDeskripsi" maxlength="300" placeholder="Deskripsi menu opsional...">
-                </div>
-                <div id="pFotoPreviewWrap" class="full img-preview-box hidden">
-                  <img id="pFotoPreview" alt="Preview foto produk">
-                  <div style="flex: 1; font-size: 12.5px;">
-                    <b id="pFotoLabel">Foto Produk</b>
-                    <div style="color: var(--muted);">Tersimpan otomatis saat menu disimpan.</div>
-                  </div>
-                  <button id="btnHapusFotoProduk" type="button" class="btn-gray btn-sm">Hapus Foto</button>
-                </div>
-                <div class="full">
-                  <label class="checkbox-row">
-                    <input id="pAktif" type="checkbox" checked>
-                    <span>Produk Aktif (tampil dan dapat dibeli di halaman Kasir)</span>
-                  </label>
-                </div>
-                <div class="full">
-                  <button id="btnSimpanProduk" type="submit" class="btn-red">+ Simpan Menu</button>
-                </div>
-              </form>
-            </div>
-
-            <div class="flex" style="margin-top: 12px;">
-              <input id="cariAdminProduk" placeholder="Filter daftar produk...">
+            <div class="flex flex-wrap justify-between" style="margin-top: 8px;">
+              <input id="cariAdminProduk" placeholder="Cari nama menu..." style="max-width: 320px;">
+              <select id="filterAdminKat" style="max-width: 190px;">
+                <option value="Semua">Semua Kategori</option>
+                <option value="Fried Chicken">Fried Chicken</option>
+                <option value="Ayam Geprek">Ayam Geprek</option>
+                <option value="Paket Hemat">Paket Hemat</option>
+                <option value="Minuman">Minuman</option>
+                <option value="Pelengkap">Pelengkap</option>
+              </select>
+              <button id="btnOpenAddProduct" type="button" class="btn-red btn-auto">+ Tambah Menu Baru</button>
             </div>
             <div id="tabelProduk" class="table-wrap"></div>
           </div>
 
           <div id="sectionStokLog" class="hidden">
             <div class="flex flex-wrap" style="margin-top: 8px;">
-              <select id="filterStokProduk">
+              <select id="filterStokProduk" style="max-width: 320px;">
                 <option value="">Semua Produk</option>
               </select>
               <button id="btnRefreshStokLog" type="button" class="btn-yellow btn-auto">Muat Ulang Riwayat</button>
@@ -961,17 +931,17 @@
           </div>
         </div>
 
-        <!-- PANEL LAPORAN -->
+        <!-- PANEL LAPORAN (FULL WIDTH SPACIOUS UX) -->
         <div id="panelLaporan" class="hidden">
           <div class="stat">
-            <div>Total Pendapatan<b id="omzetHari">Rp 0</b></div>
-            <div>Transaksi<b id="jmlTransaksi">0</b></div>
-            <div>Item Terjual<b id="jmlItem">0</b></div>
-            <div>Total Diskon<b id="totalDiskonStat">Rp 0</b></div>
+            <div class="stat-card">Total Pendapatan<b id="omzetHari">Rp 0</b></div>
+            <div class="stat-card">Total Transaksi<b id="jmlTransaksi">0</b></div>
+            <div class="stat-card">Item Terjual<b id="jmlItem">0</b></div>
+            <div class="stat-card">Total Diskon<b id="totalDiskonStat">Rp 0</b></div>
           </div>
 
           <div class="flex flex-wrap" style="margin-top: 12px;">
-            <select id="filterLaporan">
+            <select id="filterLaporan" style="max-width: 240px;">
               <option value="hari">Hari Ini</option>
               <option value="kemarin">Kemarin</option>
               <option value="7hari">7 Hari Terakhir</option>
@@ -979,13 +949,12 @@
               <option value="semua">Semua Transaksi</option>
               <option value="custom">Rentang Tanggal Khusus</option>
             </select>
-            <button id="btnExportCsv" type="button" class="btn-green btn-auto">⬇ Export CSV / Excel</button>
-          </div>
-
-          <div id="customDateWrap" class="flex flex-wrap hidden" style="margin-top: 8px;">
-            <input id="laporanStartDate" type="date">
-            <input id="laporanEndDate" type="date">
-            <button id="btnTerapkanTanggal" type="button" class="btn-red btn-auto">Terapkan</button>
+            <div id="customDateWrap" class="flex flex-wrap hidden" style="flex: 1;">
+              <input id="laporanStartDate" type="date" style="max-width: 170px;">
+              <input id="laporanEndDate" type="date" style="max-width: 170px;">
+              <button id="btnTerapkanTanggal" type="button" class="btn-red btn-auto">Terapkan</button>
+            </div>
+            <button id="btnExportCsv" type="button" class="btn-green btn-auto" style="margin-left: auto;">⬇ Export CSV / Excel</button>
           </div>
 
           <div class="subtabs">
@@ -1001,156 +970,141 @@
           <div id="tabelStokRendah" class="table-wrap hidden"></div>
         </div>
 
-        <!-- PANEL PENGATURAN TOKO (ADMIN ONLY) -->
+        <!-- PANEL PENGATURAN TOKO (ADMIN ONLY - 2 COLUMN SPACIOUS UX) -->
         <div id="panelPengaturan" class="hidden">
-          <h3 style="margin: 0 0 4px;">Pengaturan Toko &amp; Printer</h3>
-          <p style="margin: 0; font-size: 13px; color: var(--muted);">Semua pengaturan tersimpan permanen di cloud dan otomatis digunakan pada struk.</p>
-
-          <form id="settingsForm">
-            <div class="subcard">
-              <h4 style="margin: 0 0 8px;">A. Identitas Toko</h4>
-              <div class="form-grid">
-                <div>
-                  <label for="setStoreName">Nama Toko *</label>
-                  <input id="setStoreName" maxlength="80" required>
-                </div>
-                <div>
-                  <label for="setSlogan">Slogan / Subjudul</label>
-                  <input id="setSlogan" maxlength="120" placeholder="Fried Chicken &amp; Ayam Geprek">
-                </div>
-                <div>
-                  <label for="setOwnerName">Nama Pemilik</label>
-                  <input id="setOwnerName" maxlength="80">
-                </div>
-                <div>
-                  <label for="setPhone">Nomor Telepon / WhatsApp</label>
-                  <input id="setPhone" maxlength="40" placeholder="0812-xxxx-xxxx">
-                </div>
-                <div class="full">
-                  <label for="setAddress">Alamat Lengkap Toko</label>
-                  <input id="setAddress" maxlength="250" placeholder="Balapulang, Jawa Tengah">
-                </div>
-                <div>
-                  <label for="setSocialMedia">Info Media Sosial (Opsional)</label>
-                  <input id="setSocialMedia" maxlength="120" placeholder="@sellal.balapulang">
-                </div>
-                <div>
-                  <label for="setLogoFile">Logo Toko (PNG / JPG / WebP)</label>
-                  <input id="setLogoFile" type="file" accept="image/png,image/jpeg,image/webp">
-                </div>
-                <div id="setLogoPreviewWrap" class="full img-preview-box">
-                  <img id="setLogoPreview" alt="Preview logo toko">
-                  <div style="flex: 1; font-size: 12.5px;">
-                    <b>Logo Struk &amp; Aplikasi</b>
-                    <div id="setLogoHint" style="color: var(--muted);">Gunakan logo berlatar bersih agar tajam saat dicetak.</div>
-                  </div>
-                  <button id="btnResetLogo" type="button" class="btn-gray btn-sm">Gunakan Default</button>
-                </div>
-              </div>
-            </div>
-
-            <div class="subcard">
-              <h4 style="margin: 0 0 8px;">B. Pengaturan Struk</h4>
-              <div class="form-grid">
-                <div>
-                  <label for="setPaperWidth">Ukuran Kertas Printer Thermal</label>
-                  <select id="setPaperWidth">
-                    <option value="58mm">58 mm (32 karakter/baris)</option>
-                    <option value="80mm">80 mm (48 karakter/baris)</option>
-                  </select>
-                </div>
-                <div>
-                  <label for="setThankYou">Pesan Terima Kasih</label>
-                  <input id="setThankYou" maxlength="160">
-                </div>
-                <div class="full">
-                  <label for="setFooter">Teks Footer Struk</label>
-                  <input id="setFooter" maxlength="200">
-                </div>
-                <div class="full">
-                  <label for="setAdditional">Informasi Tambahan (Jam buka / WiFi / Promo)</label>
-                  <input id="setAdditional" maxlength="200">
-                </div>
-                <div class="full">
-                  <label class="checkbox-row"><input id="setShowLogo" type="checkbox"><span>Tampilkan logo di struk</span></label>
-                  <label class="checkbox-row"><input id="setShowAddress" type="checkbox"><span>Tampilkan alamat toko di struk</span></label>
-                  <label class="checkbox-row"><input id="setShowPhone" type="checkbox"><span>Tampilkan nomor telepon di struk</span></label>
-                </div>
-              </div>
-              <div class="flex flex-wrap" style="margin-top: 12px;">
-                <button id="btnSaveSettings" type="submit" class="btn-red">Simpan Pengaturan Toko</button>
-                <button id="btnPreviewSettingsReceipt" type="button" class="btn-yellow">Preview Contoh Struk</button>
-              </div>
-            </div>
-          </form>
-
-          <div class="subcard">
-            <h4 style="margin: 0 0 8px;">C. Printer Thermal Bluetooth (ESC/POS)</h4>
-            <p id="settingsPrinterStatusText" style="margin: 0 0 10px; font-size: 13px;"></p>
-            <div class="flex flex-wrap">
-              <button id="btnSettingsConnectPrinter" type="button" class="btn-green">Hubungkan Printer Bluetooth</button>
-              <button id="btnSettingsTestPrint" type="button" class="btn-yellow">Test Print</button>
-              <button id="btnSettingsDisconnectPrinter" type="button" class="btn-gray">Putuskan Koneksi</button>
+          <div class="row" style="margin-top: 0;">
+            <div>
+              <h3 style="margin: 0;">Pengaturan Toko, Struk &amp; Tim</h3>
+              <p style="margin: 2px 0 0; font-size: 13px; color: var(--muted);">Perubahan tersimpan permanen dan langsung diterapkan ke struk transaksi.</p>
             </div>
           </div>
 
-          <div class="subcard">
-            <h4 style="margin: 0 0 8px;">D. Manajemen Akun Kasir &amp; Akses Cloud</h4>
-            <form id="userForm" class="form-grid">
-              <div>
-                <label for="uUsername">Username *</label>
-                <input id="uUsername" maxlength="40" placeholder="contoh: kasir2" required>
+          <div class="admin-grid-2">
+            <!-- Left Column: Store Identity & Receipt Settings -->
+            <form id="settingsForm" class="admin-stack">
+              <div class="subcard">
+                <h4 style="margin: 0 0 8px;">A. Identitas Toko</h4>
+                <div class="form-grid">
+                  <div>
+                    <label for="setStoreName">Nama Toko *</label>
+                    <input id="setStoreName" maxlength="80" required>
+                  </div>
+                  <div>
+                    <label for="setSlogan">Slogan / Subjudul</label>
+                    <input id="setSlogan" maxlength="120" placeholder="Fried Chicken &amp; Ayam Geprek">
+                  </div>
+                  <div>
+                    <label for="setOwnerName">Nama Pemilik</label>
+                    <input id="setOwnerName" maxlength="80">
+                  </div>
+                  <div>
+                    <label for="setPhone">Nomor Telepon / WhatsApp</label>
+                    <input id="setPhone" maxlength="40" placeholder="0812-xxxx-xxxx">
+                  </div>
+                  <div class="full">
+                    <label for="setAddress">Alamat Lengkap Toko</label>
+                    <input id="setAddress" maxlength="250" placeholder="Balapulang, Jawa Tengah">
+                  </div>
+                  <div>
+                    <label for="setSocialMedia">Media Sosial (Opsional)</label>
+                    <input id="setSocialMedia" maxlength="120" placeholder="@sellal.balapulang">
+                  </div>
+                  <div>
+                    <label for="setLogoFile">Upload Logo Toko (PNG/JPG/WebP)</label>
+                    <input id="setLogoFile" type="file" accept="image/png,image/jpeg,image/webp">
+                  </div>
+                  <div id="setLogoPreviewWrap" class="full img-preview-box">
+                    <img id="setLogoPreview" alt="Preview logo toko">
+                    <div style="flex: 1; font-size: 12.5px;">
+                      <b>Logo Toko &amp; Struk</b>
+                      <div style="color: var(--muted);">Tampil pada header aplikasi &amp; hasil cetak struk.</div>
+                    </div>
+                    <button id="btnResetLogo" type="button" class="btn-gray btn-sm">Default</button>
+                  </div>
+                </div>
               </div>
-              <div>
-                <label for="uDisplayName">Nama Lengkap *</label>
-                <input id="uDisplayName" maxlength="80" placeholder="Nama Kasir" required>
-              </div>
-              <div>
-                <label for="uPassword">Password (min. 6 karakter) *</label>
-                <input id="uPassword" type="password" minlength="6" placeholder="******" required>
-              </div>
-              <div>
-                <label for="uRole">Hak Akses</label>
-                <select id="uRole">
-                  <option value="Kasir">Kasir</option>
-                  <option value="Admin">Admin</option>
-                </select>
-              </div>
-              <div class="full">
-                <button id="btnAddUser" type="submit" class="btn-red">+ Tambah Akun Kasir / Admin</button>
+
+              <div class="subcard">
+                <h4 style="margin: 0 0 8px;">B. Format Struk Thermal</h4>
+                <div class="form-grid">
+                  <div>
+                    <label for="setPaperWidth">Ukuran Kertas Printer</label>
+                    <select id="setPaperWidth">
+                      <option value="58mm">58 mm (32 karakter)</option>
+                      <option value="80mm">80 mm (48 karakter)</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label for="setThankYou">Pesan Terima Kasih</label>
+                    <input id="setThankYou" maxlength="160">
+                  </div>
+                  <div class="full">
+                    <label for="setFooter">Teks Footer Struk</label>
+                    <input id="setFooter" maxlength="200">
+                  </div>
+                  <div class="full">
+                    <label for="setAdditional">Informasi Tambahan</label>
+                    <input id="setAdditional" maxlength="200">
+                  </div>
+                  <div class="full">
+                    <label class="checkbox-row"><input id="setShowLogo" type="checkbox"><span>Tampilkan logo di struk</span></label>
+                    <label class="checkbox-row"><input id="setShowAddress" type="checkbox"><span>Tampilkan alamat toko di struk</span></label>
+                    <label class="checkbox-row"><input id="setShowPhone" type="checkbox"><span>Tampilkan nomor telepon di struk</span></label>
+                  </div>
+                </div>
+                <div class="flex flex-wrap" style="margin-top: 14px;">
+                  <button id="btnSaveSettings" type="submit" class="btn-red">Simpan Pengaturan Toko</button>
+                  <button id="btnPreviewSettingsReceipt" type="button" class="btn-yellow">Preview Contoh Struk</button>
+                </div>
               </div>
             </form>
-            <div id="tabelUsers" class="table-wrap"></div>
 
-            <div style="margin-top: 16px; padding-top: 12px; border-top: 1px dashed #D1D5DB;">
-              <h5 style="margin: 0 0 6px;">Akses Email Google Staff (Opsional Multi-Perangkat)</h5>
-              <form id="memberForm" class="form-grid">
-                <div>
-                  <label for="mUid">Firebase UID</label>
-                  <input id="mUid" placeholder="Tempel UID staff">
+            <!-- Right Column: Bluetooth Printer & Staff Accounts -->
+            <div class="admin-stack">
+              <div class="subcard">
+                <h4 style="margin: 0 0 8px;">C. Printer Thermal Bluetooth</h4>
+                <p id="settingsPrinterStatusText" style="margin: 0 0 10px; font-size: 13px;"></p>
+                <div class="flex flex-wrap">
+                  <button id="btnSettingsConnectPrinter" type="button" class="btn-green">Hubungkan Printer</button>
+                  <button id="btnSettingsTestPrint" type="button" class="btn-yellow">Test Print</button>
+                  <button id="btnSettingsDisconnectPrinter" type="button" class="btn-gray">Putuskan</button>
                 </div>
-                <div>
-                  <label for="mEmail">Email Google</label>
-                  <input id="mEmail" type="email" placeholder="kasir@gmail.com">
-                </div>
-                <div>
-                  <label for="mRole">Role Cloud</label>
-                  <select id="mRole">
-                    <option value="Kasir">Kasir</option>
-                    <option value="Admin">Admin</option>
-                  </select>
-                </div>
-                <div style="display: flex; align-items: flex-end;">
-                  <button type="submit" class="btn-yellow">Daftarkan UID</button>
-                </div>
-              </form>
-              <div id="tabelMembers" class="table-wrap"></div>
+              </div>
+
+              <div class="subcard">
+                <h4 style="margin: 0 0 8px;">D. Manajemen Akun Kasir &amp; Admin</h4>
+                <form id="userForm" class="form-grid">
+                  <div>
+                    <label for="uUsername">Username *</label>
+                    <input id="uUsername" maxlength="40" placeholder="contoh: kasir2" required>
+                  </div>
+                  <div>
+                    <label for="uDisplayName">Nama Lengkap *</label>
+                    <input id="uDisplayName" maxlength="80" placeholder="Nama Kasir" required>
+                  </div>
+                  <div>
+                    <label for="uPassword">Password (min 6 char) *</label>
+                    <input id="uPassword" type="password" minlength="6" placeholder="******" required>
+                  </div>
+                  <div>
+                    <label for="uRole">Hak Akses</label>
+                    <select id="uRole">
+                      <option value="Kasir">Kasir</option>
+                      <option value="Admin">Admin</option>
+                    </select>
+                  </div>
+                  <div class="full">
+                    <button id="btnAddUser" type="submit" class="btn-red">+ Tambah Akun</button>
+                  </div>
+                </form>
+                <div id="tabelUsers" class="table-wrap"></div>
+              </div>
             </div>
           </div>
         </div>
       </div>
 
-      <!-- RIGHT CART SIDEBAR -->
+      <!-- RIGHT CART SIDEBAR (VISIBLE ON KASIR TAB) -->
       <div id="cartSection" class="card cart-card">
         <div class="row" style="margin-top: 0;">
           <h2 style="margin: 0; font-size: 19px;">Keranjang 🧾</h2>
@@ -1213,6 +1167,93 @@
       <b id="mobileCartTotal" style="font-size: 16px;">Rp 0</b>
     </div>
     <button id="btnJumpCart" type="button" class="btn-yellow btn-auto">Lihat Keranjang</button>
+  </div>
+
+  <!-- PRODUCT ADD / EDIT MODAL (ADMIN) -->
+  <div id="productModal" class="modal-overlay hidden">
+    <div class="modal-card">
+      <div class="row" style="margin-top: 0;">
+        <h3 id="produkFormTitle" style="margin: 0;">Tambah Menu Baru</h3>
+        <button id="btnCloseProductModal" type="button" class="btn-gray btn-sm">Tutup</button>
+      </div>
+      <form id="produkForm" class="form-grid" style="margin-top: 6px;">
+        <div>
+          <label for="pNama">Nama Menu *</label>
+          <input id="pNama" maxlength="120" placeholder="Contoh: Ayam Geprek Sambal Korek" required>
+        </div>
+        <div>
+          <label for="pKat">Kategori *</label>
+          <select id="pKat">
+            <option value="Fried Chicken">Fried Chicken</option>
+            <option value="Ayam Geprek">Ayam Geprek</option>
+            <option value="Paket Hemat">Paket Hemat</option>
+            <option value="Minuman">Minuman</option>
+            <option value="Pelengkap">Pelengkap</option>
+          </select>
+        </div>
+        <div>
+          <label for="pHarga">Harga Jual (Rp) *</label>
+          <input id="pHarga" type="number" min="0" step="100" placeholder="15000" required>
+        </div>
+        <div>
+          <label for="pStok">Jumlah Stok *</label>
+          <input id="pStok" type="number" min="0" step="1" placeholder="50" required>
+        </div>
+        <div>
+          <label for="pMinStok">Batas Peringatan Stok Menipis</label>
+          <input id="pMinStok" type="number" min="0" step="1" value="5">
+        </div>
+        <div>
+          <label for="pFoto">Foto Produk (PNG/JPG/WebP, maks 5MB)</label>
+          <input id="pFoto" type="file" accept="image/png,image/jpeg,image/webp">
+        </div>
+        <div class="full">
+          <label for="pDeskripsi">Deskripsi Singkat</label>
+          <input id="pDeskripsi" maxlength="300" placeholder="Deskripsi menu opsional...">
+        </div>
+        <div id="pFotoPreviewWrap" class="full img-preview-box hidden">
+          <img id="pFotoPreview" alt="Preview foto produk">
+          <div style="flex: 1; font-size: 12.5px;">
+            <b id="pFotoLabel">Foto Produk</b>
+            <div style="color: var(--muted);">Tersimpan otomatis saat menu disimpan.</div>
+          </div>
+          <button id="btnHapusFotoProduk" type="button" class="btn-gray btn-sm">Hapus Foto</button>
+        </div>
+        <div class="full">
+          <label class="checkbox-row">
+            <input id="pAktif" type="checkbox" checked>
+            <span>Produk Aktif (tampil dan dapat dibeli di halaman Kasir)</span>
+          </label>
+        </div>
+        <div class="full flex" style="margin-top: 8px;">
+          <button id="btnCancelProductModal" type="button" class="btn-gray">Batal</button>
+          <button id="btnSimpanProduk" type="submit" class="btn-red">+ Simpan Menu</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- EDIT USER / RESET PASSWORD MODAL -->
+  <div id="userEditModal" class="modal-overlay hidden">
+    <div class="modal-card confirm-card">
+      <div class="row" style="margin-top: 0;">
+        <h3 style="margin: 0;">Edit Akun Staf</h3>
+        <button id="btnCloseUserEditModal" type="button" class="btn-gray btn-sm">Tutup</button>
+      </div>
+      <p id="editUserTargetLabel" style="margin: 6px 0 10px; font-weight: 700; color: var(--red);"></p>
+      <form id="userEditForm">
+        <label for="euDisplayName">Nama Lengkap</label>
+        <input id="euDisplayName" maxlength="80" required>
+        <label for="euRole">Hak Akses</label>
+        <select id="euRole">
+          <option value="Kasir">Kasir</option>
+          <option value="Admin">Admin</option>
+        </select>
+        <label for="euPassword">Password Baru (kosongkan jika tidak diubah)</label>
+        <input id="euPassword" type="password" minlength="6" placeholder="Minimal 6 karakter">
+        <button id="btnSaveUserEdit" type="submit" class="btn-red" style="margin-top: 14px;">Simpan Perubahan Akun</button>
+      </form>
+    </div>
   </div>
 
   <!-- RECEIPT PREVIEW MODAL -->
@@ -1279,7 +1320,7 @@
         <button id="btnPrinterTest" type="button" class="btn-yellow">Test Print</button>
         <button id="btnPrinterDisconnect" type="button" class="btn-gray">Putuskan</button>
       </div>
-      <div class="subcard" style="font-size: 12.5px; color: #374151; line-height: 1.5;">
+      <div class="subcard" style="font-size: 12.5px; color: #374151; line-height: 1.5; margin-top: 12px;">
         <b>Informasi Kompatibilitas Printer:</b>
         <ul style="margin: 6px 0 0; padding-left: 18px;">
           <li>Mendukung printer thermal 58 mm &amp; 80 mm dengan <b>Bluetooth Low Energy (BLE GATT)</b> melalui HTTPS di Chrome/Edge.</li>

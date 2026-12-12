@@ -1,11 +1,4 @@
 import {
-  initFirebaseClient,
-  watchAuthState,
-  signInWithGoogle,
-  signOutGoogle,
-  getCurrentIdToken,
-} from './firebaseClient.js';
-import {
   rupiah,
   formatDateTimeId,
   emojiFor,
@@ -18,22 +11,23 @@ import { renderReceiptElement, DEFAULT_SELLAL_LOGO_SVG } from './receipt.js';
 import { printerService } from './printer.js';
 
 const state = {
-  firebaseUser: null,
+  activeTab: 'kasir',
   posUser: null,
   posToken: null,
   storeSettings: {},
   logoDataUrl: '',
-  mediaCache: new Map(), // assetId -> dataUrl
+  mediaCache: new Map(),
   products: [],
   cart: [],
   editProductId: null,
-  pendingProductImage: null, // { dataUrl, mimeType } or null
+  pendingProductImage: null,
   removeProductImage: false,
   pendingLogoImage: null,
   removeLogoImage: false,
   laporan: null,
   stockLogs: [],
   stockAdjustProduct: null,
+  editStaffUser: null,
   currentReceiptTx: null,
   currentDetailTx: null,
   isCheckingOut: false,
@@ -46,13 +40,22 @@ function setLoading(active) {
   el('globalLoadingBar').classList.toggle('hidden', !active);
 }
 
-async function apiFetch(url, options = {}) {
-  const idToken = await getCurrentIdToken();
-  if (!idToken) {
-    throw new Error('Koneksi cloud terputus. Silakan login Google kembali.');
+function sanitizeHttpErrorMessage(status, text, parsedJson) {
+  if (parsedJson && typeof parsedJson.message === 'string' && parsedJson.message.trim()) {
+    return parsedJson.message;
   }
+  const trimmed = String(text || '').trim();
+  const looksLikeHtml = trimmed.startsWith('<') || /<html|<!doctype/i.test(trimmed);
+  if (looksLikeHtml) {
+    if (status === 404) return 'Layanan API tidak ditemukan (404).';
+    if (status === 403) return 'Akses ke layanan ditolak (403).';
+    return `Terjadi gangguan layanan server (${status}).`;
+  }
+  return trimmed ? trimmed.slice(0, 180) : `Permintaan gagal (${status}).`;
+}
+
+async function apiFetch(url, options = {}) {
   const headers = {
-    Authorization: `Bearer ${idToken}`,
     ...(options.body ? { 'Content-Type': 'application/json' } : {}),
     ...(state.posToken ? { 'X-POS-Token': state.posToken } : {}),
     ...(options.headers || {}),
@@ -63,14 +66,15 @@ async function apiFetch(url, options = {}) {
   try {
     data = text ? JSON.parse(text) : null;
   } catch {
-    data = { message: text };
+    data = null;
   }
   if (!res.ok) {
-    const err = new Error(data?.message || `Request gagal (${res.status})`);
+    const err = new Error(sanitizeHttpErrorMessage(res.status, text, data));
     err.status = res.status;
-    err.code = data?.code;
-    err.payload = data;
     throw err;
+  }
+  if (data === null && text.trim().startsWith('<')) {
+    throw new Error('Respon server tidak valid (HTML diterima bukan JSON).');
   }
   return data;
 }
@@ -112,9 +116,9 @@ async function applyStoreBranding() {
   el('loginStoreTitle').textContent = s.storeName || 'SELLAL';
   el('loginStoreSlogan').textContent = s.slogan || 'Fried Chicken & Ayam Geprek';
 
-  if (s.logoAssetId) {
+  if (s.logoAssetId && state.posToken) {
     state.logoDataUrl = await loadMediaAsset(s.logoAssetId);
-  } else {
+  } else if (!s.logoAssetId) {
     state.logoDataUrl = '';
   }
 
@@ -123,62 +127,25 @@ async function applyStoreBranding() {
   el('printerModalPaper').textContent = s.paperWidth === '80mm' ? '80 mm' : '58 mm';
 }
 
-// --- CLOUD & LOGIN FLOW ---
-async function handleCloudUser(user) {
-  state.firebaseUser = user;
-  const badge = el('cloudBadge');
-  const connectSec = el('cloudConnectSection');
-  const unauthSec = el('cloudUnauthorizedSection');
-  const loginForm = el('loginForm');
-
-  if (!user) {
-    state.posUser = null;
-    state.posToken = null;
-    badge.className = 'cloud-pill warn';
-    badge.textContent = 'Cloud Belum Terhubung';
-    connectSec.classList.remove('hidden');
-    unauthSec.classList.add('hidden');
-    loginForm.classList.add('hidden');
-    el('app').classList.add('hidden');
-    el('loginPage').classList.remove('hidden');
-    el('mobileCartBar').classList.add('hidden');
-    renderBrandLogoInto(el('loginLogoBox'), '');
-    return;
-  }
-
-  badge.className = 'cloud-pill warn';
-  badge.textContent = 'Memeriksa akses toko...';
-  connectSec.classList.add('hidden');
-  unauthSec.classList.add('hidden');
-
+async function loadPublicStoreBranding() {
+  renderBrandLogoInto(el('loginLogoBox'), '');
   try {
-    setLoading(true);
-    const boot = await apiFetch('/api/bootstrap', { method: 'POST' });
-    state.storeSettings = boot.storeSettings || {};
-    await applyStoreBranding();
-
-    badge.className = 'cloud-pill ok';
-    badge.textContent = `Cloud Terhubung: ${user.email}`;
-    loginForm.classList.remove('hidden');
-  } catch (err) {
-    if (err.code === 'NOT_STORE_MEMBER' || err.status === 403) {
-      badge.className = 'cloud-pill warn';
-      badge.textContent = 'Akses Google Dibatasi';
-      el('unauthEmailInfo').textContent = `Email: ${user.email}`;
-      el('unauthUidField').value = user.uid;
-      unauthSec.classList.remove('hidden');
-      loginForm.classList.add('hidden');
-    } else {
-      badge.className = 'cloud-pill warn';
-      badge.textContent = 'Gagal terhubung ke Cloud';
-      connectSec.classList.remove('hidden');
-      showToast(err.message, 'error');
+    const pub = await apiFetch('/api/store-public');
+    if (pub) {
+      el('loginStoreTitle').textContent = pub.storeName || 'SELLAL';
+      el('loginStoreSlogan').textContent = pub.slogan || 'Fried Chicken & Ayam Geprek';
+      const safeLogo = safeImageDataUrl(pub.logoDataUrl);
+      if (safeLogo) {
+        state.logoDataUrl = safeLogo;
+        renderBrandLogoInto(el('loginLogoBox'), safeLogo);
+      }
     }
-  } finally {
-    setLoading(false);
+  } catch {
+    // Non-blocking fallback to default SVG logo
   }
 }
 
+// --- LOGIN / LOGOUT ---
 async function handlePosLogin(e) {
   e.preventDefault();
   const username = el('loginUsername').value.trim();
@@ -203,18 +170,20 @@ async function handlePosLogin(e) {
       role: data.role,
     };
     state.posToken = data.posToken;
+    state.storeSettings = data.storeSettings || {};
 
     el('loginPassword').value = '';
     el('loginPage').classList.add('hidden');
     el('app').classList.remove('hidden');
-    el('infoUser').textContent = `${data.displayName || data.username} (${data.role})`;
+    el('infoUser').textContent = data.displayName || data.username;
+    el('infoRolePill').textContent = data.role;
     el('namaKasir').textContent = `Kasir: ${data.username}`;
 
     const isAdmin = data.role === 'Admin';
     el('tabProduk').classList.toggle('hidden', !isAdmin);
     el('tabPengaturan').classList.toggle('hidden', !isAdmin);
 
-    await refreshSettings();
+    await applyStoreBranding();
     await loadProduk();
     await loadLaporan();
     gantiTab('kasir');
@@ -242,15 +211,17 @@ async function logoutPos() {
   el('app').classList.add('hidden');
   el('mobileCartBar').classList.add('hidden');
   el('loginPage').classList.remove('hidden');
+  loadPublicStoreBranding();
   showToast('Anda telah keluar dari sesi kasir.', 'info');
 }
 
-// --- NAVIGATION ---
+// --- NAVIGATION (FULL-WIDTH ADMIN WORKSPACE WHEN NOT ON KASIR) ---
 function gantiTab(tab) {
   if ((tab === 'produk' || tab === 'pengaturan') && state.posUser?.role !== 'Admin') {
     showToast('Akses ditolak: fitur ini khusus Admin.', 'error');
     return;
   }
+  state.activeTab = tab;
   const map = {
     kasir: ['tabKasir', 'panelKasir'],
     produk: ['tabProduk', 'panelProduk'],
@@ -261,6 +232,12 @@ function gantiTab(tab) {
     el(tId).classList.toggle('active', k === tab);
     el(pId).classList.toggle('hidden', k !== tab);
   }
+
+  const isKasirTab = tab === 'kasir';
+  el('cartSection').classList.toggle('hidden', !isKasirTab);
+  el('mainWrap').classList.toggle('full-width', !isKasirTab);
+  renderCart();
+
   if (tab === 'produk') {
     loadProduk(true);
     loadStockLogs();
@@ -269,7 +246,6 @@ function gantiTab(tab) {
   } else if (tab === 'pengaturan') {
     populateSettingsForm();
     loadUsers();
-    loadMembers();
   }
 }
 
@@ -282,11 +258,11 @@ async function loadProduk(forceAll = false) {
     state.products = Array.isArray(items) ? items : [];
     renderKasirGrid();
     if (state.posUser?.role === 'Admin') {
+      renderInventoryStats();
       renderAdminProductsTable();
       populateStockFilterOptions();
       renderLowStockBanner();
     }
-    // Preload product thumbnails asynchronously
     const assetIds = [...new Set(state.products.map((p) => p.imageAssetId).filter(Boolean))];
     if (assetIds.length > 0) {
       await Promise.all(assetIds.map((id) => loadMediaAsset(id)));
@@ -298,6 +274,17 @@ async function loadProduk(forceAll = false) {
   } finally {
     setLoading(false);
   }
+}
+
+function renderInventoryStats() {
+  const total = state.products.length;
+  const active = state.products.filter((p) => p.aktif !== false).length;
+  const low = state.products.filter((p) => p.stok > 0 && p.stok <= (p.minStok ?? 5)).length;
+  const out = state.products.filter((p) => p.stok <= 0).length;
+  el('invTotalMenu').textContent = String(total);
+  el('invActiveMenu').textContent = String(active);
+  el('invLowStock').textContent = String(low);
+  el('invOutStock').textContent = String(out);
 }
 
 function renderKasirGrid() {
@@ -372,16 +359,24 @@ function renderKasirGrid() {
 
 function renderLowStockBanner() {
   const banner = el('lowStockBanner');
+  banner.textContent = '';
   const low = state.products.filter((p) => p.aktif !== false && p.stok <= (p.minStok ?? 5));
   if (low.length === 0) {
     banner.classList.add('hidden');
     return;
   }
   banner.classList.remove('hidden');
-  banner.textContent = `⚠️ Peringatan Stok Menipis/Habis (${low.length} produk): ${low
-    .slice(0, 5)
+  const txt = document.createElement('span');
+  txt.textContent = `⚠️ ${low.length} produk stok menipis/habis: ${low
+    .slice(0, 4)
     .map((p) => `${p.nama} (${p.stok})`)
-    .join(', ')}${low.length > 5 ? ', ...' : ''}`;
+    .join(', ')}${low.length > 4 ? ', ...' : ''}`;
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'btn-yellow btn-sm';
+  btn.textContent = `Restok ${low[0].nama}`;
+  btn.addEventListener('click', () => openStockModal(low[0]));
+  banner.append(txt, btn);
 }
 
 // --- CART & CHECKOUT ---
@@ -469,8 +464,7 @@ function renderCart() {
       sub.style.fontSize = '12px';
       sub.style.color = '#6B7280';
       sub.textContent = `${rupiah(c.harga)} x ${c.qty}`;
-      info.appendChild(title);
-      info.appendChild(sub);
+      info.append(title, sub);
 
       const controls = document.createElement('div');
       controls.className = 'qty';
@@ -526,7 +520,10 @@ function renderCart() {
   const totalCount = state.cart.reduce((s, c) => s + c.qty, 0);
   el('mobileCartCount').textContent = String(totalCount);
   el('mobileCartTotal').textContent = rupiah(t.total);
-  el('mobileCartBar').classList.toggle('hidden', totalCount === 0 || el('app').classList.contains('hidden'));
+  el('mobileCartBar').classList.toggle(
+    'hidden',
+    totalCount === 0 || el('app').classList.contains('hidden') || state.activeTab !== 'kasir'
+  );
 }
 
 async function cancelCart() {
@@ -593,12 +590,8 @@ async function processCheckout() {
     const tx = res.transaction;
     showToast(`Transaksi ${tx.txNumber} berhasil disimpan!`, 'success');
     resetCartFields();
-
-    // Refresh products & reports in background
     loadProduk(state.posUser?.role === 'Admin');
     loadLaporan();
-
-    // Show Receipt Modal and attempt BLE print if connected (isolated from transaction save!)
     await openReceiptModal(tx, true);
   } catch (err) {
     showToast(err.message, 'error');
@@ -619,7 +612,6 @@ async function openReceiptModal(tx, autoAttemptBluetooth = false) {
 
   const statusBanner = el('receiptPrintStatusBanner');
   statusBanner.classList.add('hidden');
-
   el('receiptModal').classList.remove('hidden');
 
   if (autoAttemptBluetooth && printerService.getStatus().connected) {
@@ -634,7 +626,7 @@ async function triggerBluetoothPrint() {
 
   if (!printerService.getStatus().connected) {
     statusBanner.className = 'alert-banner info';
-    statusBanner.textContent = 'Printer Bluetooth belum terhubung. Anda dapat menggunakan Print Browser atau hubungkan printer di Pengaturan.';
+    statusBanner.textContent = 'Printer Bluetooth belum terhubung. Gunakan Print Browser atau hubungkan printer di Pengaturan Toko.';
     statusBanner.classList.remove('hidden');
     return;
   }
@@ -677,12 +669,15 @@ function renderAdminProductsTable() {
   const container = el('tabelProduk');
   container.textContent = '';
   const q = el('cariAdminProduk').value.trim().toLowerCase();
-  const list = state.products.filter((p) => (p.nama || '').toLowerCase().includes(q));
+  const kat = el('filterAdminKat').value;
+  const list = state.products.filter(
+    (p) => (p.nama || '').toLowerCase().includes(q) && (kat === 'Semua' || p.kategori === kat)
+  );
 
   if (list.length === 0) {
     const empty = document.createElement('div');
     empty.className = 'empty-state';
-    empty.textContent = 'Belum ada produk ditemukan.';
+    empty.textContent = 'Belum ada produk yang sesuai filter.';
     container.appendChild(empty);
     return;
   }
@@ -690,7 +685,7 @@ function renderAdminProductsTable() {
   const table = document.createElement('table');
   const thead = document.createElement('thead');
   const headRow = document.createElement('tr');
-  ['Menu', 'Harga', 'Stok', 'Status', 'Aksi'].forEach((h) => {
+  ['Menu', 'Kategori', 'Harga', 'Stok', 'Status', 'Aksi'].forEach((h) => {
     const th = document.createElement('th');
     th.textContent = h;
     headRow.appendChild(th);
@@ -702,7 +697,6 @@ function renderAdminProductsTable() {
   for (const p of list) {
     const tr = document.createElement('tr');
 
-    // Menu cell
     const tdMenu = document.createElement('td');
     const wrap = document.createElement('div');
     wrap.className = 'flex';
@@ -713,35 +707,48 @@ function renderAdminProductsTable() {
       img.src = url;
       img.alt = p.nama;
       wrap.appendChild(img);
+    } else {
+      const iconBox = document.createElement('span');
+      iconBox.className = 'tbl-emoji';
+      iconBox.textContent = emojiFor(p.nama);
+      wrap.appendChild(iconBox);
     }
     const textDiv = document.createElement('div');
     const bName = document.createElement('b');
     bName.textContent = p.nama;
-    const smallCat = document.createElement('small');
-    smallCat.style.display = 'block';
-    smallCat.style.color = '#6B7280';
-    smallCat.textContent = p.kategori;
-    textDiv.append(bName, smallCat);
+    textDiv.appendChild(bName);
+    if (p.deskripsi) {
+      const desc = document.createElement('small');
+      desc.style.display = 'block';
+      desc.style.color = '#6B7280';
+      desc.textContent = p.deskripsi;
+      textDiv.appendChild(desc);
+    }
     wrap.appendChild(textDiv);
     tdMenu.appendChild(wrap);
 
-    // Price
+    const tdKat = document.createElement('td');
+    const katChip = document.createElement('span');
+    katChip.className = 'status-chip chip-amber';
+    katChip.textContent = p.kategori;
+    tdKat.appendChild(katChip);
+
     const tdPrice = document.createElement('td');
+    tdPrice.style.fontWeight = '700';
     tdPrice.textContent = rupiah(p.harga);
 
-    // Stock
     const tdStok = document.createElement('td');
-    const stokBold = document.createElement('b');
-    stokBold.textContent = String(p.stok);
-    if (p.stok === 0) stokBold.style.color = '#DC2626';
-    else if (p.stok <= (p.minStok ?? 5)) stokBold.style.color = '#D97706';
+    const stokChip = document.createElement('span');
+    stokChip.className =
+      p.stok === 0 ? 'status-chip chip-red' : p.stok <= (p.minStok ?? 5) ? 'status-chip chip-amber' : 'status-chip chip-green';
+    stokChip.textContent = p.stok === 0 ? 'Habis (0)' : `${p.stok} pcs`;
     const minSmall = document.createElement('small');
     minSmall.style.display = 'block';
     minSmall.style.color = '#6B7280';
+    minSmall.style.marginTop = '2px';
     minSmall.textContent = `Min: ${p.minStok ?? 5}`;
-    tdStok.append(stokBold, minSmall);
+    tdStok.append(stokChip, minSmall);
 
-    // Status
     const tdStatus = document.createElement('td');
     const btnToggle = document.createElement('button');
     btnToggle.type = 'button';
@@ -750,7 +757,6 @@ function renderAdminProductsTable() {
     btnToggle.addEventListener('click', () => toggleProductActive(p));
     tdStatus.appendChild(btnToggle);
 
-    // Actions
     const tdAct = document.createElement('td');
     const actWrap = document.createElement('div');
     actWrap.className = 'flex flex-wrap';
@@ -765,7 +771,7 @@ function renderAdminProductsTable() {
     btnEdit.type = 'button';
     btnEdit.className = 'btn-yellow btn-sm';
     btnEdit.textContent = 'Edit';
-    btnEdit.addEventListener('click', () => startEditProduct(p));
+    btnEdit.addEventListener('click', () => openEditProductModal(p));
 
     const btnDel = document.createElement('button');
     btnDel.type = 'button';
@@ -776,14 +782,14 @@ function renderAdminProductsTable() {
     actWrap.append(btnStok, btnEdit, btnDel);
     tdAct.appendChild(actWrap);
 
-    tr.append(tdMenu, tdPrice, tdStok, tdStatus, tdAct);
+    tr.append(tdMenu, tdKat, tdPrice, tdStok, tdStatus, tdAct);
     tbody.appendChild(tr);
   }
   table.appendChild(tbody);
   container.appendChild(table);
 }
 
-function resetProductForm() {
+function openAddProductModal() {
   state.editProductId = null;
   state.pendingProductImage = null;
   state.removeProductImage = false;
@@ -793,10 +799,10 @@ function resetProductForm() {
   el('pFotoPreviewWrap').classList.add('hidden');
   el('produkFormTitle').textContent = 'Tambah Menu Baru';
   el('btnSimpanProduk').textContent = '+ Simpan Menu';
-  el('btnResetProdukForm').classList.add('hidden');
+  el('productModal').classList.remove('hidden');
 }
 
-function startEditProduct(p) {
+function openEditProductModal(p) {
   state.editProductId = p.id;
   state.pendingProductImage = null;
   state.removeProductImage = false;
@@ -820,9 +826,8 @@ function startEditProduct(p) {
   }
 
   el('produkFormTitle').textContent = `Edit Menu: ${p.nama}`;
-  el('btnSimpanProduk').textContent = 'Simpan Perubahan Menu';
-  el('btnResetProdukForm').classList.remove('hidden');
-  el('panelProduk').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  el('btnSimpanProduk').textContent = 'Simpan Perubahan';
+  el('productModal').classList.remove('hidden');
 }
 
 async function handleSaveProduct(e) {
@@ -886,7 +891,7 @@ async function handleSaveProduct(e) {
       showToast('Produk baru berhasil ditambahkan!', 'success');
     }
 
-    resetProductForm();
+    el('productModal').classList.add('hidden');
     await loadProduk(true);
     await loadStockLogs();
   } catch (err) {
@@ -925,7 +930,6 @@ async function deleteProduct(p) {
     setLoading(true);
     await apiFetch(`/api/produk?id=${encodeURIComponent(p.id)}`, { method: 'DELETE' });
     showToast(`Produk "${p.nama}" telah dihapus.`, 'success');
-    if (state.editProductId === p.id) resetProductForm();
     await loadProduk(true);
   } catch (err) {
     showToast(err.message, 'error');
@@ -1033,13 +1037,18 @@ function renderStockLogsTable() {
   for (const log of state.stockLogs) {
     const tr = document.createElement('tr');
     const tdTime = document.createElement('td');
-    tdTime.textContent = formatDateTimeId(log.createdAtIso || log.createdAt);
+    tdTime.textContent = formatDateTimeId(log.createdAtIso);
 
     const tdProd = document.createElement('td');
     tdProd.textContent = log.productName;
 
     const tdType = document.createElement('td');
-    tdType.textContent = log.type === 'sale' ? 'Penjualan' : log.type === 'restock' ? 'Restok' : log.type === 'initial' ? 'Stok Awal' : 'Penyesuaian';
+    const chip = document.createElement('span');
+    chip.className =
+      log.type === 'sale' ? 'status-chip chip-red' : log.type === 'restock' ? 'status-chip chip-green' : 'status-chip chip-amber';
+    chip.textContent =
+      log.type === 'sale' ? 'Penjualan' : log.type === 'restock' ? 'Restok' : log.type === 'initial' ? 'Stok Awal' : 'Penyesuaian';
+    tdType.appendChild(chip);
 
     const tdDelta = document.createElement('td');
     tdDelta.style.fontWeight = '700';
@@ -1127,7 +1136,7 @@ function renderLaporanTxTable(rows) {
     const smTime = document.createElement('small');
     smTime.style.display = 'block';
     smTime.style.color = '#6B7280';
-    smTime.textContent = formatDateTimeId(r.createdAtIso || r.createdAt);
+    smTime.textContent = formatDateTimeId(r.createdAtIso);
     tdNo.append(bNo, smTime);
 
     const tdKasir = document.createElement('td');
@@ -1141,7 +1150,10 @@ function renderLaporanTxTable(rows) {
     tdTot.textContent = rupiah(r.total);
 
     const tdMet = document.createElement('td');
-    tdMet.textContent = r.metode;
+    const metChip = document.createElement('span');
+    metChip.className = 'status-chip chip-green';
+    metChip.textContent = r.metode;
+    tdMet.appendChild(metChip);
 
     const tdAct = document.createElement('td');
     const wrap = document.createElement('div');
@@ -1198,6 +1210,7 @@ function renderTopProductsTable(items) {
     const c3 = document.createElement('td');
     c3.textContent = String(p.qty);
     const c4 = document.createElement('td');
+    c4.style.fontWeight = '700';
     c4.textContent = rupiah(p.omzet);
     tr.append(c1, c2, c3, c4);
     tbody.appendChild(tr);
@@ -1236,6 +1249,7 @@ function renderCashierRecapTable(rows) {
     const c3 = document.createElement('td');
     c3.textContent = String(r.item);
     const c4 = document.createElement('td');
+    c4.style.fontWeight = '700';
     c4.textContent = rupiah(r.total);
     tr.append(c1, c2, c3, c4);
     tbody.appendChild(tr);
@@ -1291,14 +1305,13 @@ function openTxDetailModal(tx) {
 
   const infoBox = document.createElement('div');
   infoBox.className = 'subcard';
-  const rows = [
+  [
     ['No. Transaksi', tx.txNumber || tx.id],
-    ['Waktu', formatDateTimeId(tx.createdAtIso || tx.createdAt)],
+    ['Waktu', formatDateTimeId(tx.createdAtIso)],
     ['Kasir', tx.kasir],
     ['Pelanggan', tx.pelanggan || '-'],
     ['Metode Bayar', tx.metode],
-  ];
-  for (const [k, v] of rows) {
+  ].forEach(([k, v]) => {
     const r = document.createElement('div');
     r.className = 'row';
     const sp = document.createElement('span');
@@ -1307,7 +1320,7 @@ function openTxDetailModal(tx) {
     b.textContent = v;
     r.append(sp, b);
     infoBox.appendChild(r);
-  }
+  });
   wrap.appendChild(infoBox);
 
   const table = document.createElement('table');
@@ -1341,6 +1354,7 @@ function openTxDetailModal(tx) {
 
   const sumBox = document.createElement('div');
   sumBox.className = 'subcard';
+  sumBox.style.marginTop = '10px';
   [
     ['Subtotal', rupiah(tx.subtotal ?? tx.total)],
     ['Diskon', rupiah(tx.diskon || 0)],
@@ -1377,7 +1391,7 @@ function exportLaporanCsv() {
     lines.push(
       [
         csvCell(r.txNumber || r.id),
-        csvCell(formatDateTimeId(r.createdAtIso || r.createdAt)),
+        csvCell(formatDateTimeId(r.createdAtIso)),
         csvCell(r.kasir),
         csvCell(r.pelanggan || '-'),
         csvCell(itemDesc),
@@ -1400,16 +1414,6 @@ function exportLaporanCsv() {
 }
 
 // --- STORE SETTINGS & STAFF MANAGEMENT ---
-async function refreshSettings() {
-  try {
-    const data = await apiFetch('/api/settings');
-    state.storeSettings = data || {};
-    await applyStoreBranding();
-  } catch (err) {
-    showToast(err.message, 'error');
-  }
-}
-
 function populateSettingsForm() {
   const s = state.storeSettings || {};
   state.pendingLogoImage = null;
@@ -1432,7 +1436,6 @@ function populateSettingsForm() {
   const safeLogo = safeImageDataUrl(state.logoDataUrl);
   if (safeLogo) {
     el('setLogoPreview').src = safeLogo;
-    el('setLogoPreviewWrap').classList.remove('hidden');
   } else {
     el('setLogoPreview').removeAttribute('src');
   }
@@ -1520,15 +1523,34 @@ async function loadUsers() {
     for (const u of users) {
       const tr = document.createElement('tr');
       const c1 = document.createElement('td');
+      c1.style.fontWeight = '700';
       c1.textContent = u.username;
+
       const c2 = document.createElement('td');
       c2.textContent = u.displayName;
+
       const c3 = document.createElement('td');
-      c3.textContent = u.role;
+      const rChip = document.createElement('span');
+      rChip.className = u.role === 'Admin' ? 'status-chip chip-amber' : 'status-chip chip-gray';
+      rChip.textContent = u.role;
+      c3.appendChild(rChip);
+
       const c4 = document.createElement('td');
-      c4.textContent = u.active ? 'Aktif' : 'Nonaktif';
+      const sChip = document.createElement('span');
+      sChip.className = u.active ? 'status-chip chip-green' : 'status-chip chip-red';
+      sChip.textContent = u.active ? 'Aktif' : 'Nonaktif';
+      c4.appendChild(sChip);
 
       const c5 = document.createElement('td');
+      const act = document.createElement('div');
+      act.className = 'flex';
+
+      const btnEdit = document.createElement('button');
+      btnEdit.type = 'button';
+      btnEdit.className = 'btn-yellow btn-sm';
+      btnEdit.textContent = 'Edit';
+      btnEdit.addEventListener('click', () => openUserEditModal(u));
+
       const btnToggle = document.createElement('button');
       btnToggle.type = 'button';
       btnToggle.className = u.active ? 'btn-gray btn-sm' : 'btn-green btn-sm';
@@ -1546,8 +1568,9 @@ async function loadUsers() {
           showToast(err.message, 'error');
         }
       });
-      c5.appendChild(btnToggle);
 
+      act.append(btnEdit, btnToggle);
+      c5.appendChild(act);
       tr.append(c1, c2, c3, c4, c5);
       tbody.appendChild(tr);
     }
@@ -1558,66 +1581,19 @@ async function loadUsers() {
   }
 }
 
-async function loadMembers() {
-  if (state.posUser?.role !== 'Admin') return;
-  try {
-    const members = await apiFetch('/api/users?scope=members');
-    const container = el('tabelMembers');
-    container.textContent = '';
-    if (!members.length) {
-      const p = document.createElement('p');
-      p.style.fontSize = '12.5px';
-      p.style.color = '#6B7280';
-      p.textContent = 'Belum ada akun Google tambahan yang didaftarkan.';
-      container.appendChild(p);
-      return;
-    }
-    const table = document.createElement('table');
-    const thead = document.createElement('thead');
-    const hr = document.createElement('tr');
-    ['Email', 'UID', 'Role', 'Aksi'].forEach((h) => {
-      const th = document.createElement('th');
-      th.textContent = h;
-      hr.appendChild(th);
-    });
-    thead.appendChild(hr);
-    table.appendChild(thead);
-    const tbody = document.createElement('tbody');
-    for (const m of members) {
-      const tr = document.createElement('tr');
-      const c1 = document.createElement('td');
-      c1.textContent = m.email;
-      const c2 = document.createElement('td');
-      c2.style.fontSize = '11px';
-      c2.textContent = m.uid;
-      const c3 = document.createElement('td');
-      c3.textContent = m.role;
-      const c4 = document.createElement('td');
-      const btnDel = document.createElement('button');
-      btnDel.type = 'button';
-      btnDel.className = 'btn-red btn-sm';
-      btnDel.textContent = 'Hapus';
-      btnDel.addEventListener('click', async () => {
-        await apiFetch(`/api/users?scope=members&uid=${encodeURIComponent(m.uid)}`, { method: 'DELETE' });
-        showToast('Akses UID dihapus.', 'success');
-        loadMembers();
-      });
-      c4.appendChild(btnDel);
-      tr.append(c1, c2, c3, c4);
-      tbody.appendChild(tr);
-    }
-    table.appendChild(tbody);
-    container.appendChild(table);
-  } catch (err) {
-    showToast(err.message, 'error');
-  }
+function openUserEditModal(u) {
+  state.editStaffUser = u;
+  el('editUserTargetLabel').textContent = `Username: ${u.username}`;
+  el('euDisplayName').value = u.displayName || '';
+  el('euRole').value = u.role || 'Kasir';
+  el('euRole').disabled = u.username === state.posUser?.username;
+  el('euPassword').value = '';
+  el('userEditModal').classList.remove('hidden');
 }
 
 // --- PRINTER UI BINDING ---
 function syncPrinterUi(status) {
-  const label = status.connected
-    ? `Printer: ${status.deviceName}`
-    : 'Printer: Tidak Terhubung';
+  const label = status.connected ? `Printer: ${status.deviceName}` : 'Printer: Tidak Terhubung';
   el('headerPrinterLabel').textContent = label;
   el('printerModalStatus').textContent = status.connected
     ? `Terhubung (${status.deviceName})`
@@ -1665,32 +1641,9 @@ async function testPrintFlow() {
 
 // --- INITIALIZE & WIRE EVENTS ---
 async function boot() {
-  try {
-    await initFirebaseClient();
-    watchAuthState(handleCloudUser);
-  } catch (err) {
-    el('cloudBadge').textContent = 'Gagal menginisialisasi Cloud';
-    showToast(err.message, 'error');
-  }
-
+  loadPublicStoreBranding();
   printerService.onStatusChange(syncPrinterUi);
 
-  // Cloud Auth buttons
-  el('btnGoogleSignIn').addEventListener('click', async () => {
-    try {
-      await signInWithGoogle();
-    } catch (err) {
-      showToast(err.message || 'Login Google dibatalkan.', 'warning');
-    }
-  });
-  el('btnSwitchGoogle').addEventListener('click', () => signInWithGoogle().catch(() => {}));
-  el('btnSignOutGoogleLogin').addEventListener('click', () => signOutGoogle());
-  el('btnCopyUid').addEventListener('click', async () => {
-    await navigator.clipboard?.writeText(el('unauthUidField').value);
-    showToast('UID berhasil disalin.', 'success');
-  });
-
-  // Login form
   el('btnTogglePass').addEventListener('click', () => {
     const inp = el('loginPassword');
     const isPass = inp.type === 'password';
@@ -1700,13 +1653,11 @@ async function boot() {
   el('loginForm').addEventListener('submit', handlePosLogin);
   el('btnLogout').addEventListener('click', logoutPos);
 
-  // Main Tabs
   el('tabKasir').addEventListener('click', () => gantiTab('kasir'));
   el('tabProduk').addEventListener('click', () => gantiTab('produk'));
   el('tabLaporan').addEventListener('click', () => gantiTab('laporan'));
   el('tabPengaturan').addEventListener('click', () => gantiTab('pengaturan'));
 
-  // Kasir filters & cart
   el('cari').addEventListener('input', renderKasirGrid);
   el('kategori').addEventListener('change', renderKasirGrid);
   el('diskon').addEventListener('input', renderCart);
@@ -1746,9 +1697,13 @@ async function boot() {
     el('sectionMenuManage').classList.add('hidden');
     loadStockLogs();
   });
+  el('btnOpenAddProduct').addEventListener('click', openAddProductModal);
+  el('btnCloseProductModal').addEventListener('click', () => el('productModal').classList.add('hidden'));
+  el('btnCancelProductModal').addEventListener('click', () => el('productModal').classList.add('hidden'));
   el('produkForm').addEventListener('submit', handleSaveProduct);
-  el('btnResetProdukForm').addEventListener('click', resetProductForm);
   el('cariAdminProduk').addEventListener('input', renderAdminProductsTable);
+  el('filterAdminKat').addEventListener('change', renderAdminProductsTable);
+
   el('pFoto').addEventListener('change', async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -1773,7 +1728,6 @@ async function boot() {
   el('filterStokProduk').addEventListener('change', loadStockLogs);
   el('btnRefreshStokLog').addEventListener('click', loadStockLogs);
 
-  // Stock modal
   el('btnCloseStockModal').addEventListener('click', () => el('stockModal').classList.add('hidden'));
   el('stockAdjustForm').addEventListener('submit', handleStockAdjustSubmit);
 
@@ -1801,7 +1755,6 @@ async function boot() {
     });
   });
 
-  // Tx Detail Modal
   el('btnCloseTxDetailModal').addEventListener('click', () => el('txDetailModal').classList.add('hidden'));
   el('btnTxDetailReprint').addEventListener('click', () => {
     if (!state.currentDetailTx) return;
@@ -1809,7 +1762,6 @@ async function boot() {
     openReceiptModal(state.currentDetailTx, false);
   });
 
-  // Receipt Modal
   el('btnCloseReceiptModal').addEventListener('click', () => el('receiptModal').classList.add('hidden'));
   el('btnModalPrintBle').addEventListener('click', triggerBluetoothPrint);
   el('btnModalPrintBrowser').addEventListener('click', triggerBrowserPrint);
@@ -1824,7 +1776,6 @@ async function boot() {
       state.pendingLogoImage = compressed;
       state.removeLogoImage = false;
       el('setLogoPreview').src = compressed.dataUrl;
-      el('setLogoPreviewWrap').classList.remove('hidden');
     } catch (err) {
       el('setLogoFile').value = '';
       showToast(err.message, 'error');
@@ -1878,7 +1829,7 @@ async function boot() {
     el('receiptModal').classList.remove('hidden');
   });
 
-  // User & Member forms
+  // User Add & Edit
   el('userForm').addEventListener('submit', async (e) => {
     e.preventDefault();
     try {
@@ -1892,29 +1843,38 @@ async function boot() {
         }),
       });
       el('userForm').reset();
-      showToast('Akun kasir/admin berhasil ditambahkan!', 'success');
+      showToast('Akun berhasil ditambahkan!', 'success');
       loadUsers();
     } catch (err) {
       showToast(err.message, 'error');
     }
   });
 
-  el('memberForm').addEventListener('submit', async (e) => {
+  el('btnCloseUserEditModal').addEventListener('click', () => el('userEditModal').classList.add('hidden'));
+  el('userEditForm').addEventListener('submit', async (e) => {
     e.preventDefault();
+    if (!state.editStaffUser) return;
+    const btn = el('btnSaveUserEdit');
+    btn.disabled = true;
     try {
-      await apiFetch('/api/users?scope=members', {
-        method: 'POST',
-        body: JSON.stringify({
-          uid: el('mUid').value.trim(),
-          email: el('mEmail').value.trim(),
-          role: el('mRole').value,
-        }),
+      const body = {
+        username: state.editStaffUser.username,
+        displayName: el('euDisplayName').value.trim(),
+        role: el('euRole').value,
+      };
+      const newPass = el('euPassword').value;
+      if (newPass) body.password = newPass;
+      await apiFetch('/api/users', {
+        method: 'PUT',
+        body: JSON.stringify(body),
       });
-      el('memberForm').reset();
-      showToast('Akses Google staff berhasil didaftarkan.', 'success');
-      loadMembers();
+      el('userEditModal').classList.add('hidden');
+      showToast('Akun berhasil diperbarui!', 'success');
+      loadUsers();
     } catch (err) {
       showToast(err.message, 'error');
+    } finally {
+      btn.disabled = false;
     }
   });
 

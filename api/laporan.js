@@ -1,4 +1,4 @@
-import { fsList, fsQuery } from './_firebase.js';
+import { withDbRead } from './_db.js';
 
 function getJakartaDateKey(offsetDays = 0) {
   const d = new Date(Date.now() + offsetDays * 86400000);
@@ -20,28 +20,14 @@ export default async function handler(req, res) {
     const endDate = String(req.query?.endDate || '').trim();
     const isAdmin = req.posUser.role === 'Admin';
 
-    // Fetch transactions scoped by role
-    let txDocs;
-    if (isAdmin) {
-      txDocs = await fsList(req.idToken, 'transactions', 300);
-    } else {
-      txDocs = await fsQuery(req.idToken, {
-        from: [{ collectionId: 'transactions' }],
-        where: {
-          fieldFilter: {
-            field: { fieldPath: 'kasirUid' },
-            op: 'EQUAL',
-            value: { stringValue: req.firebaseUser.uid },
-          },
-        },
-        limit: 300,
-      });
-    }
-
-    let allTx = txDocs.map((d) => ({ id: d.id, ...d.data }));
-    if (!isAdmin) {
-      allTx = allTx.filter((t) => t.kasir === req.posUser.username);
-    }
+    const { allTx, allProducts } = await withDbRead((db) => ({
+      allTx: isAdmin
+        ? db.transactions.slice()
+        : db.transactions.filter((t) => t.kasir === req.posUser.username),
+      allProducts: isAdmin
+        ? db.products.slice()
+        : db.products.filter((p) => p.aktif !== false),
+    }));
 
     const todayKey = getJakartaDateKey(0);
     const yesterdayKey = getJakartaDateKey(-1);
@@ -92,27 +78,7 @@ export default async function handler(req, res) {
 
     const topProducts = Array.from(productStats.values()).sort((a, b) => b.qty - a.qty || b.omzet - a.omzet);
     const byCashier = Array.from(cashierStats.values()).sort((a, b) => b.total - a.total);
-
-    // Fetch low stock products
-    let productDocs;
-    if (isAdmin) {
-      productDocs = await fsList(req.idToken, 'products', 300);
-    } else {
-      productDocs = await fsQuery(req.idToken, {
-        from: [{ collectionId: 'products' }],
-        where: {
-          fieldFilter: {
-            field: { fieldPath: 'aktif' },
-            op: 'EQUAL',
-            value: { booleanValue: true },
-          },
-        },
-        limit: 300,
-      });
-    }
-
-    const lowStockProducts = productDocs
-      .map((d) => d.data)
+    const lowStockProducts = allProducts
       .filter((p) => p.stok <= (p.minStok ?? 5))
       .sort((a, b) => a.stok - b.stok)
       .slice(0, 15);
@@ -129,7 +95,6 @@ export default async function handler(req, res) {
       todayKey,
     });
   } catch (err) {
-    console.error('Laporan API error:', err);
     return res.status(err.status || 500).json({ message: err.message || 'Gagal memuat laporan.' });
   }
 }

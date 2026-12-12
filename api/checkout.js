@@ -1,5 +1,5 @@
 import crypto from 'crypto';
-import { SERVER_TIME, buildWrite, fsCommit, fsGet } from './_firebase.js';
+import { withDbTransaction } from './_db.js';
 import { isValidDocId } from './_auth.js';
 
 const ALLOWED_METHODS = new Set(['Tunai', 'QRIS', 'Transfer', 'Debit']);
@@ -40,19 +40,6 @@ export default async function handler(req, res) {
       return res.status(400).json({ message: 'Diskon tidak boleh negatif.' });
     }
 
-    const txId = `tx_${clientTxId}`;
-
-    // Check idempotency first if client retries the exact same checkout
-    const existingTx = await fsGet(req.idToken, `transactions/${txId}`);
-    if (existingTx.exists) {
-      return res.json({
-        message: 'Transaksi sudah tercatat.',
-        idempotent: true,
-        transaction: { id: txId, ...existingTx.data },
-      });
-    }
-
-    // Aggregate quantities by product ID to avoid duplicate writes in commit
     const qtyByProduct = new Map();
     for (const item of rawItems) {
       const pid = String(item?.id || '').trim();
@@ -63,166 +50,117 @@ export default async function handler(req, res) {
       qtyByProduct.set(pid, (qtyByProduct.get(pid) || 0) + qty);
     }
 
-    // Fetch authoritative product docs from Firestore
-    const productSnaps = await Promise.all(
-      Array.from(qtyByProduct.keys()).map((pid) => fsGet(req.idToken, `products/${pid}`))
-    );
+    const txId = `tx_${clientTxId}`;
 
-    const verifiedItems = [];
-    let subtotal = 0;
-    let totalItem = 0;
-
-    for (const snap of productSnaps) {
-      if (!snap.exists) {
-        return res.status(404).json({ message: `Produk ${snap.id} tidak ditemukan.` });
+    const outcome = await withDbTransaction((db) => {
+      const existingTx = db.transactions.find((t) => t.id === txId);
+      if (existingTx) {
+        return { idempotent: true, transaction: existingTx };
       }
-      const p = snap.data;
-      const qty = qtyByProduct.get(p.id);
-      if (!p.aktif) {
-        return res.status(400).json({ message: `Produk "${p.nama}" sedang dinonaktifkan.` });
-      }
-      if (p.stok < qty) {
-        return res.status(400).json({
-          message: `Stok "${p.nama}" tidak mencukupi (tersisa ${p.stok}, diminta ${qty}).`,
-        });
-      }
-      const lineTotal = p.harga * qty;
-      subtotal += lineTotal;
-      totalItem += qty;
-      verifiedItems.push({
-        snap,
-        product: p,
-        qty,
-        lineTotal,
-      });
-    }
 
-    if (rawDiskon > subtotal) {
-      return res.status(400).json({ message: 'Diskon tidak boleh melebihi subtotal belanja.' });
-    }
+      const verifiedItems = [];
+      let subtotal = 0;
+      let totalItem = 0;
 
-    const total = subtotal - rawDiskon;
-    const bayar = metode === 'Tunai' ? rawBayar : (rawBayar > 0 ? rawBayar : total);
-    if (!Number.isInteger(bayar) || bayar < total) {
-      return res.status(400).json({ message: 'Nominal uang dibayar kurang dari total tagihan.' });
-    }
-    const kembalian = bayar - total;
-
-    const { dateKey, iso } = getJakartaDateParts(new Date());
-    const txNumber = `TRX-${dateKey.replace(/-/g, '')}-${crypto.randomBytes(2).toString('hex').toUpperCase()}`;
-
-    const txData = {
-      txNumber,
-      clientTxId,
-      kasir: req.posUser.username,
-      kasirUid: req.firebaseUser.uid,
-      pelanggan: pelanggan || '-',
-      subtotal,
-      diskon: rawDiskon,
-      total,
-      bayar,
-      kembalian,
-      metode,
-      items: verifiedItems.map(({ product, qty, lineTotal }) => ({
-        id: product.id,
-        nama: product.nama,
-        kategori: product.kategori,
-        harga: product.harga,
-        qty,
-        subtotal: lineTotal,
-      })),
-      totalItem,
-      dateKey,
-      createdAtIso: iso,
-      createdAt: SERVER_TIME,
-    };
-
-    const writes = [
-      buildWrite(`transactions/${txId}`, txData, {
-        currentDocument: { exists: false },
-      }),
-    ];
-
-    for (const { snap, product, qty } of verifiedItems) {
-      const stockAfter = product.stok - qty;
-      writes.push(
-        buildWrite(
-          `products/${product.id}`,
-          {
-            id: product.id,
-            nama: product.nama,
-            kategori: product.kategori,
-            deskripsi: product.deskripsi || '',
-            harga: product.harga,
-            stok: stockAfter,
-            minStok: product.minStok ?? 5,
-            imageAssetId: product.imageAssetId || '',
-            aktif: product.aktif,
-            lastTxId: txId,
-            updatedAt: SERVER_TIME,
-          },
-          {
-            preserveCreatedAtRaw: snap.rawFields.createdAt,
-            currentDocument: { updateTime: snap.updateTime },
-          }
-        )
-      );
-
-      const logId = `log_sale_${clientTxId}_${product.id}`.slice(0, 128);
-      writes.push(
-        buildWrite(
-          `stock_logs/${logId}`,
-          {
-            productId: product.id,
-            productName: product.nama,
-            type: 'sale',
-            delta: -qty,
-            stockBefore: product.stok,
-            stockAfter,
-            note: `Penjualan ${txNumber}`,
-            actorUsername: req.posUser.username,
-            actorUid: req.firebaseUser.uid,
-            transactionId: txId,
-            createdAtIso: iso,
-            createdAt: SERVER_TIME,
-          },
-          { currentDocument: { exists: false } }
-        )
-      );
-    }
-
-    try {
-      await fsCommit(req.idToken, writes);
-    } catch (err) {
-      if (err.code === 'ALREADY_EXISTS') {
-        const retryTx = await fsGet(req.idToken, `transactions/${txId}`);
-        if (retryTx.exists) {
-          return res.json({
-            message: 'Transaksi sudah tercatat.',
-            idempotent: true,
-            transaction: { id: txId, ...retryTx.data },
-          });
+      for (const [pid, qty] of qtyByProduct.entries()) {
+        const product = db.products.find((p) => p.id === pid);
+        if (!product) {
+          const err = new Error(`Produk ${pid} tidak ditemukan.`);
+          err.status = 404;
+          throw err;
         }
+        if (product.aktif === false) {
+          const err = new Error(`Produk "${product.nama}" sedang dinonaktifkan.`);
+          err.status = 400;
+          throw err;
+        }
+        if (product.stok < qty) {
+          const err = new Error(
+            `Stok "${product.nama}" tidak mencukupi (tersisa ${product.stok}, diminta ${qty}).`
+          );
+          err.status = 400;
+          throw err;
+        }
+        const lineTotal = product.harga * qty;
+        subtotal += lineTotal;
+        totalItem += qty;
+        verifiedItems.push({ product, qty, lineTotal });
       }
-      if (err.code === 'FAILED_PRECONDITION' || err.code === 'ABORTED' || err.status === 409) {
-        return res.status(409).json({
-          message: 'Stok produk berubah saat checkout. Silakan periksa stok dan coba bayar lagi.',
+
+      if (rawDiskon > subtotal) {
+        const err = new Error('Diskon tidak boleh melebihi subtotal belanja.');
+        err.status = 400;
+        throw err;
+      }
+
+      const total = subtotal - rawDiskon;
+      const bayar = metode === 'Tunai' ? rawBayar : (rawBayar > 0 ? rawBayar : total);
+      if (!Number.isInteger(bayar) || bayar < total) {
+        const err = new Error('Nominal uang dibayar kurang dari total tagihan.');
+        err.status = 400;
+        throw err;
+      }
+      const kembalian = bayar - total;
+
+      const { dateKey, iso } = getJakartaDateParts(new Date());
+      const txNumber = `TRX-${dateKey.replace(/-/g, '')}-${crypto.randomBytes(2).toString('hex').toUpperCase()}`;
+
+      const txRecord = {
+        id: txId,
+        txNumber,
+        clientTxId,
+        kasir: req.posUser.username,
+        pelanggan: pelanggan || '-',
+        subtotal,
+        diskon: rawDiskon,
+        total,
+        bayar,
+        kembalian,
+        metode,
+        items: verifiedItems.map(({ product, qty, lineTotal }) => ({
+          id: product.id,
+          nama: product.nama,
+          kategori: product.kategori,
+          harga: product.harga,
+          qty,
+          subtotal: lineTotal,
+        })),
+        totalItem,
+        dateKey,
+        createdAtIso: iso,
+      };
+
+      for (const { product, qty } of verifiedItems) {
+        const before = product.stok;
+        const after = before - qty;
+        product.stok = after;
+        product.updatedAt = iso;
+        db.stockLogs.unshift({
+          id: `log_sale_${clientTxId}_${product.id}`,
+          productId: product.id,
+          productName: product.nama,
+          type: 'sale',
+          delta: -qty,
+          stockBefore: before,
+          stockAfter: after,
+          note: `Penjualan ${txNumber}`,
+          actorUsername: req.posUser.username,
+          transactionId: txId,
+          createdAtIso: iso,
         });
       }
-      throw err;
-    }
 
-    return res.status(201).json({
-      message: 'Transaksi berhasil disimpan!',
-      id: txId,
-      transaction: {
-        id: txId,
-        ...txData,
-        createdAt: iso,
-      },
+      db.transactions.unshift(txRecord);
+      return { idempotent: false, transaction: txRecord };
+    });
+
+    return res.status(outcome.idempotent ? 200 : 201).json({
+      message: outcome.idempotent ? 'Transaksi sudah tercatat.' : 'Transaksi berhasil disimpan!',
+      idempotent: outcome.idempotent,
+      id: outcome.transaction.id,
+      transaction: outcome.transaction,
     });
   } catch (err) {
-    console.error('Checkout API error:', err);
     return res.status(err.status || 500).json({ message: err.message || 'Gagal memproses pembayaran.' });
   }
 }

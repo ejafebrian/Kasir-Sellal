@@ -1,9 +1,8 @@
 import express from 'express';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { firebaseConfig } from './api/_firebase.js';
-import { requireFirebaseAuth, requirePosAdmin, requirePosAuth } from './api/_auth.js';
-import bootstrapHandler from './api/bootstrap.js';
+import { getMediaAsset, withDbRead } from './api/_db.js';
+import { requirePosAdmin, requirePosAuth } from './api/_auth.js';
 import loginHandler from './api/login.js';
 import usersHandler from './api/users.js';
 import produkHandler from './api/produk.js';
@@ -17,7 +16,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const app = express();
-const PORT = 3000;
+const PORT = process.env.PORT || 3000;
 
 app.use(express.json({ limit: '1mb' }));
 app.use((req, res, next) => {
@@ -33,24 +32,29 @@ const wrap = (handler) => async (req, res, next) => {
   }
 };
 
-// Public Firebase Web Config (scoped client config)
-app.get('/api/config', (req, res) => {
-  res.json({
-    projectId: firebaseConfig.projectId,
-    appId: firebaseConfig.appId,
-    apiKey: firebaseConfig.apiKey,
-    authDomain: firebaseConfig.authDomain,
-    firestoreDatabaseId: firebaseConfig.firestoreDatabaseId,
-    storageBucket: firebaseConfig.storageBucket,
-    messagingSenderId: firebaseConfig.messagingSenderId,
-  });
+// Public branding for login screen (store name, slogan, and logo only)
+app.get('/api/store-public', async (req, res, next) => {
+  try {
+    const settings = await withDbRead((db) => db.storeSettings);
+    let logoDataUrl = '';
+    if (settings?.logoAssetId) {
+      const asset = await getMediaAsset(settings.logoAssetId);
+      logoDataUrl = asset?.dataUrl || '';
+    }
+    res.json({
+      storeName: settings?.storeName || 'SELLAL',
+      slogan: settings?.slogan || 'Fried Chicken & Ayam Geprek',
+      logoDataUrl,
+    });
+  } catch (err) {
+    next(err);
+  }
 });
 
-// Cloud bootstrap & POS shift login
-app.post('/api/bootstrap', requireFirebaseAuth, wrap(bootstrapHandler));
-app.post('/api/login', requireFirebaseAuth, wrap(loginHandler));
+// Direct POS login (no email required)
+app.post('/api/login', wrap(loginHandler));
 
-// Authenticated POS routes (role enforced inside + via middleware)
+// Authenticated POS routes
 app.all('/api/produk', requirePosAuth, wrap(produkHandler));
 app.all('/api/stok', requirePosAdmin, wrap(stokHandler));
 app.all('/api/settings', requirePosAuth, wrap(settingsHandler));
@@ -59,6 +63,11 @@ app.get('/api/media/:assetId', requirePosAuth, wrap(mediaHandler));
 app.all('/api/users', requirePosAdmin, wrap(usersHandler));
 app.post('/api/checkout', requirePosAuth, wrap(checkoutHandler));
 app.get('/api/laporan', requirePosAuth, wrap(laporanHandler));
+
+// Always return JSON 404 for unknown /api routes (never HTML)
+app.use('/api', (req, res) => {
+  res.status(404).json({ message: 'Endpoint API tidak ditemukan.' });
+});
 
 const publicDir = path.join(__dirname, 'public');
 app.use(express.static(publicDir));
@@ -69,7 +78,10 @@ app.use((req, res) => {
 
 app.use((err, req, res, next) => {
   console.error('Unhandled server error:', err);
-  res.status(500).json({ message: 'Terjadi kesalahan pada server.' });
+  if (req.path.startsWith('/api')) {
+    return res.status(500).json({ message: 'Terjadi kesalahan pada server.' });
+  }
+  res.status(500).send('Terjadi kesalahan pada server.');
 });
 
 app.listen(PORT, '0.0.0.0', () => {

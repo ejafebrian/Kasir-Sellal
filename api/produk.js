@@ -1,5 +1,5 @@
 import crypto from 'crypto';
-import { SERVER_TIME, buildWrite, fsCommit, fsDelete, fsGet, fsList, fsQuery } from './_firebase.js';
+import { withDbRead, withDbTransaction } from './_db.js';
 import { isValidDocId } from './_auth.js';
 
 export default async function handler(req, res) {
@@ -8,30 +8,20 @@ export default async function handler(req, res) {
       const isAdmin = req.posUser.role === 'Admin';
       const activeOnly = req.query.activeOnly === '1' || !isAdmin;
 
-      let docs;
-      if (activeOnly) {
-        docs = await fsQuery(req.idToken, {
-          from: [{ collectionId: 'products' }],
-          where: {
-            fieldFilter: {
-              field: { fieldPath: 'aktif' },
-              op: 'EQUAL',
-              value: { booleanValue: true },
-            },
-          },
-          limit: 300,
-        });
-      } else {
-        docs = await fsList(req.idToken, 'products', 300);
-      }
-
-      const products = docs
-        .map((d) => d.data)
-        .sort((a, b) => (a.kategori || '').localeCompare(b.kategori || '') || (a.nama || '').localeCompare(b.nama || ''));
+      const products = await withDbRead((db) => {
+        let list = db.products.slice();
+        if (activeOnly) {
+          list = list.filter((p) => p.aktif !== false);
+        }
+        return list.sort(
+          (a, b) =>
+            (a.kategori || '').localeCompare(b.kategori || '') ||
+            (a.nama || '').localeCompare(b.nama || '')
+        );
+      });
       return res.json(products);
     }
 
-    // All mutations require Admin
     if (req.posUser.role !== 'Admin') {
       return res.status(403).json({ message: 'Akses ditolak. Hanya Admin yang dapat mengubah produk.' });
     }
@@ -65,44 +55,40 @@ export default async function handler(req, res) {
         return res.status(400).json({ message: 'ID gambar tidak valid.' });
       }
 
-      const id = `prod_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
-      const nowIso = new Date().toISOString();
-      const productPayload = {
-        id,
-        nama,
-        kategori,
-        deskripsi,
-        harga,
-        stok,
-        minStok,
-        imageAssetId,
-        aktif,
-        createdAt: SERVER_TIME,
-        updatedAt: SERVER_TIME,
-      };
+      const created = await withDbTransaction((db) => {
+        const id = `prod_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
+        const nowIso = new Date().toISOString();
+        const product = {
+          id,
+          nama,
+          kategori,
+          deskripsi,
+          harga,
+          stok,
+          minStok,
+          imageAssetId,
+          aktif,
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        };
+        db.products.push(product);
+        db.stockLogs.unshift({
+          id: `log_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`,
+          productId: id,
+          productName: nama,
+          type: 'initial',
+          delta: stok,
+          stockBefore: 0,
+          stockAfter: stok,
+          note: 'Produk baru ditambahkan',
+          actorUsername: req.posUser.username,
+          transactionId: '',
+          createdAtIso: nowIso,
+        });
+        return product;
+      });
 
-      const logId = `log_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
-      const logPayload = {
-        productId: id,
-        productName: nama,
-        type: 'initial',
-        delta: stok,
-        stockBefore: 0,
-        stockAfter: stok,
-        note: 'Produk baru ditambahkan',
-        actorUsername: req.posUser.username,
-        actorUid: req.firebaseUser.uid,
-        transactionId: '',
-        createdAtIso: nowIso,
-        createdAt: SERVER_TIME,
-      };
-
-      await fsCommit(req.idToken, [
-        buildWrite(`products/${id}`, productPayload, { currentDocument: { exists: false } }),
-        buildWrite(`stock_logs/${logId}`, logPayload, { currentDocument: { exists: false } }),
-      ]);
-
-      return res.status(201).json({ ...productPayload, createdAt: nowIso, updatedAt: nowIso });
+      return res.status(201).json(created);
     }
 
     if (req.method === 'PUT') {
@@ -110,86 +96,80 @@ export default async function handler(req, res) {
       if (!isValidDocId(id)) {
         return res.status(400).json({ message: 'ID produk tidak valid.' });
       }
-      const existing = await fsGet(req.idToken, `products/${id}`);
-      if (!existing.exists) {
-        return res.status(404).json({ message: 'Produk tidak ditemukan.' });
-      }
 
-      const cur = existing.data;
-      const nama = req.body?.nama !== undefined ? String(req.body.nama).trim() : cur.nama;
-      const kategori = req.body?.kategori !== undefined ? String(req.body.kategori).trim() : cur.kategori;
-      const deskripsi = req.body?.deskripsi !== undefined ? String(req.body.deskripsi).trim().slice(0, 300) : (cur.deskripsi || '');
-      const harga = req.body?.harga !== undefined ? Math.round(Number(req.body.harga)) : cur.harga;
-      const stok = req.body?.stok !== undefined ? Math.round(Number(req.body.stok)) : cur.stok;
-      const minStok = req.body?.minStok !== undefined ? Math.round(Number(req.body.minStok)) : (cur.minStok ?? 5);
-      const imageAssetId = req.body?.imageAssetId !== undefined ? String(req.body.imageAssetId).trim() : (cur.imageAssetId || '');
-      const aktif = req.body?.aktif !== undefined ? Boolean(req.body.aktif) : cur.aktif;
+      await withDbTransaction((db) => {
+        const cur = db.products.find((p) => p.id === id);
+        if (!cur) {
+          const err = new Error('Produk tidak ditemukan.');
+          err.status = 404;
+          throw err;
+        }
 
-      if (!nama || nama.length > 120) {
-        return res.status(400).json({ message: 'Nama produk wajib diisi (maks 120 karakter).' });
-      }
-      if (!Number.isInteger(harga) || harga < 0 || harga > 100000000) {
-        return res.status(400).json({ message: 'Harga jual tidak valid.' });
-      }
-      if (!Number.isInteger(stok) || stok < 0 || stok > 1000000) {
-        return res.status(400).json({ message: 'Stok tidak boleh kurang dari 0.' });
-      }
-      if (!Number.isInteger(minStok) || minStok < 0 || minStok > 100000) {
-        return res.status(400).json({ message: 'Batas minimum stok tidak valid.' });
-      }
-      if (imageAssetId && !isValidDocId(imageAssetId)) {
-        return res.status(400).json({ message: 'ID gambar tidak valid.' });
-      }
+        const nama = req.body?.nama !== undefined ? String(req.body.nama).trim() : cur.nama;
+        const kategori = req.body?.kategori !== undefined ? String(req.body.kategori).trim() : cur.kategori;
+        const deskripsi = req.body?.deskripsi !== undefined ? String(req.body.deskripsi).trim().slice(0, 300) : (cur.deskripsi || '');
+        const harga = req.body?.harga !== undefined ? Math.round(Number(req.body.harga)) : cur.harga;
+        const stok = req.body?.stok !== undefined ? Math.round(Number(req.body.stok)) : cur.stok;
+        const minStok = req.body?.minStok !== undefined ? Math.round(Number(req.body.minStok)) : (cur.minStok ?? 5);
+        const imageAssetId = req.body?.imageAssetId !== undefined ? String(req.body.imageAssetId).trim() : (cur.imageAssetId || '');
+        const aktif = req.body?.aktif !== undefined ? Boolean(req.body.aktif) : cur.aktif;
 
-      const updatedPayload = {
-        id: cur.id,
-        nama,
-        kategori,
-        deskripsi,
-        harga,
-        stok,
-        minStok,
-        imageAssetId,
-        aktif,
-        updatedAt: SERVER_TIME,
-      };
-      if (cur.lastTxId) {
-        updatedPayload.lastTxId = cur.lastTxId;
-      }
+        if (!nama || nama.length > 120) {
+          const err = new Error('Nama produk wajib diisi (maks 120 karakter).');
+          err.status = 400;
+          throw err;
+        }
+        if (!Number.isInteger(harga) || harga < 0 || harga > 100000000) {
+          const err = new Error('Harga jual tidak valid.');
+          err.status = 400;
+          throw err;
+        }
+        if (!Number.isInteger(stok) || stok < 0 || stok > 1000000) {
+          const err = new Error('Stok tidak boleh kurang dari 0.');
+          err.status = 400;
+          throw err;
+        }
+        if (!Number.isInteger(minStok) || minStok < 0 || minStok > 100000) {
+          const err = new Error('Batas minimum stok tidak valid.');
+          err.status = 400;
+          throw err;
+        }
+        if (imageAssetId && !isValidDocId(imageAssetId)) {
+          const err = new Error('ID gambar tidak valid.');
+          err.status = 400;
+          throw err;
+        }
 
-      const writes = [
-        buildWrite(`products/${id}`, updatedPayload, {
-          preserveCreatedAtRaw: existing.rawFields.createdAt,
-          currentDocument: { updateTime: existing.updateTime },
-        }),
-      ];
+        const nowIso = new Date().toISOString();
+        const prevStok = cur.stok;
+        cur.nama = nama;
+        cur.kategori = kategori;
+        cur.deskripsi = deskripsi;
+        cur.harga = harga;
+        cur.stok = stok;
+        cur.minStok = minStok;
+        cur.imageAssetId = imageAssetId;
+        cur.aktif = aktif;
+        cur.updatedAt = nowIso;
 
-      if (stok !== cur.stok) {
-        const delta = stok - cur.stok;
-        const logId = `log_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
-        writes.push(
-          buildWrite(
-            `stock_logs/${logId}`,
-            {
-              productId: id,
-              productName: nama,
-              type: delta > 0 ? 'restock' : 'adjustment',
-              delta,
-              stockBefore: cur.stok,
-              stockAfter: stok,
-              note: 'Perubahan stok dari form edit produk',
-              actorUsername: req.posUser.username,
-              actorUid: req.firebaseUser.uid,
-              transactionId: '',
-              createdAtIso: new Date().toISOString(),
-              createdAt: SERVER_TIME,
-            },
-            { currentDocument: { exists: false } }
-          )
-        );
-      }
+        if (stok !== prevStok) {
+          const delta = stok - prevStok;
+          db.stockLogs.unshift({
+            id: `log_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`,
+            productId: cur.id,
+            productName: cur.nama,
+            type: delta > 0 ? 'restock' : 'adjustment',
+            delta,
+            stockBefore: prevStok,
+            stockAfter: stok,
+            note: 'Perubahan stok dari form edit produk',
+            actorUsername: req.posUser.username,
+            transactionId: '',
+            createdAtIso: nowIso,
+          });
+        }
+      });
 
-      await fsCommit(req.idToken, writes);
       return res.json({ message: 'Produk berhasil diperbarui.' });
     }
 
@@ -198,17 +178,20 @@ export default async function handler(req, res) {
       if (!isValidDocId(id)) {
         return res.status(400).json({ message: 'ID produk tidak valid.' });
       }
-      const existing = await fsGet(req.idToken, `products/${id}`);
-      if (!existing.exists) {
-        return res.status(404).json({ message: 'Produk tidak ditemukan.' });
-      }
-      await fsDelete(req.idToken, `products/${id}`);
+      await withDbTransaction((db) => {
+        const idx = db.products.findIndex((p) => p.id === id);
+        if (idx === -1) {
+          const err = new Error('Produk tidak ditemukan.');
+          err.status = 404;
+          throw err;
+        }
+        db.products.splice(idx, 1);
+      });
       return res.json({ message: 'Produk berhasil dihapus.' });
     }
 
     return res.status(405).json({ message: 'Method tidak diizinkan' });
   } catch (err) {
-    console.error('Produk API error:', err);
     return res.status(err.status || 500).json({ message: err.message || 'Gagal memproses data produk.' });
   }
 }

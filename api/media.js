@@ -1,9 +1,9 @@
 import crypto from 'crypto';
-import { SERVER_TIME, buildWrite, fsCommit, fsGet } from './_firebase.js';
+import { getMediaAsset, saveMediaAsset } from './_db.js';
 import { isValidDocId } from './_auth.js';
 
 const ALLOWED_MIMES = new Set(['image/png', 'image/jpeg', 'image/webp']);
-const MAX_IMAGE_BYTES = 262144; // 256 KB compressed asset limit
+const MAX_IMAGE_BYTES = 262144;
 
 function verifyMagicBytes(buf, mimeType) {
   if (!buf || buf.length < 12) return false;
@@ -29,14 +29,14 @@ export default async function handler(req, res) {
       if (!isValidDocId(assetId)) {
         return res.status(400).json({ message: 'ID gambar tidak valid.' });
       }
-      const snap = await fsGet(req.idToken, `media_assets/${assetId}`);
-      if (!snap.exists) {
+      const asset = await getMediaAsset(assetId);
+      if (!asset) {
         return res.status(404).json({ message: 'Gambar tidak ditemukan.' });
       }
       return res.json({
-        assetId: snap.data.assetId,
-        mimeType: snap.data.mimeType,
-        dataUrl: snap.data.dataUrl,
+        assetId: asset.assetId,
+        mimeType: asset.mimeType,
+        dataUrl: asset.dataUrl,
       });
     }
 
@@ -66,27 +66,21 @@ export default async function handler(req, res) {
       }
 
       const assetId = `${kind}_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
-      const payload = {
+      await saveMediaAsset({
         assetId,
         kind,
         mimeType,
         dataUrl,
         sizeBytes: buf.length,
         createdBy: req.posUser.username,
-        createdAt: SERVER_TIME,
-        updatedAt: SERVER_TIME,
-      };
-
-      await fsCommit(req.idToken, [
-        buildWrite(`media_assets/${assetId}`, payload, { currentDocument: { exists: false } }),
-      ]);
+        createdAt: new Date().toISOString(),
+      });
 
       return res.status(201).json({ assetId, mimeType, sizeBytes: buf.length });
     }
 
     return res.status(405).json({ message: 'Method tidak diizinkan' });
   } catch (err) {
-    console.error('Media API error:', err);
     return res.status(err.status || 500).json({ message: err.message || 'Gagal memproses gambar.' });
   }
 }

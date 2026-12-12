@@ -1,5 +1,4 @@
 import crypto from 'crypto';
-import { verifyFirebaseIdToken } from './_firebase.js';
 
 const EPHEMERAL_SECRET = crypto.randomBytes(32).toString('hex');
 function getSessionSecret() {
@@ -24,13 +23,12 @@ export function verifyPassword(plainPassword, storedHash) {
   return crypto.timingSafeEqual(derived, original);
 }
 
-export function signPosToken({ username, displayName, role, firebaseUid }) {
+export function signPosToken({ username, displayName, role }) {
   const now = Math.floor(Date.now() / 1000);
   const payload = {
     username,
     displayName,
     role,
-    firebaseUid,
     iat: now,
     exp: now + 60 * 60 * 12,
   };
@@ -66,41 +64,17 @@ export function verifyPosToken(token) {
   }
 }
 
-export async function requireFirebaseAuth(req, res, next) {
-  try {
-    const authHeader = req.headers.authorization || '';
-    if (!authHeader.startsWith('Bearer ')) {
-      return res.status(401).json({ message: 'Autentikasi cloud diperlukan. Silakan hubungkan akun Google.' });
-    }
-    const idToken = authHeader.slice(7).trim();
-    if (!idToken) {
-      return res.status(401).json({ message: 'Token cloud tidak valid.' });
-    }
-    const decoded = await verifyFirebaseIdToken(idToken);
-    if (!decoded.email_verified) {
-      return res.status(403).json({ message: 'Email Google harus terverifikasi.' });
-    }
-    req.idToken = idToken;
-    req.firebaseUser = decoded;
-    next();
-  } catch (err) {
-    return res.status(401).json({ message: 'Sesi cloud berakhir atau tidak valid. Silakan login Google ulang.' });
+export function requirePosAuth(req, res, next) {
+  const posToken = req.headers['x-pos-token'];
+  const posUser = verifyPosToken(posToken);
+  if (!posUser) {
+    return res.status(401).json({ message: 'Sesi kasir berakhir. Silakan login kembali.' });
   }
+  req.posUser = posUser;
+  next();
 }
 
-export async function requirePosAuth(req, res, next) {
-  requireFirebaseAuth(req, res, () => {
-    const posToken = req.headers['x-pos-token'];
-    const posUser = verifyPosToken(posToken);
-    if (!posUser || posUser.firebaseUid !== req.firebaseUser.uid) {
-      return res.status(401).json({ message: 'Sesi kasir berakhir. Silakan login kembali.' });
-    }
-    req.posUser = posUser;
-    next();
-  });
-}
-
-export async function requirePosAdmin(req, res, next) {
+export function requirePosAdmin(req, res, next) {
   requirePosAuth(req, res, () => {
     if (req.posUser.role !== 'Admin') {
       return res.status(403).json({ message: 'Akses ditolak. Fitur ini khusus Admin.' });
