@@ -1,24 +1,22 @@
-import { createClient } from 'redis';
-
-let client = null;
+// MOCKED — in-memory, data lost on container sleep
+const store = new Map();
+export const redis = {
+  get: async (k) => store.get(k) ?? null,
+  set: async (k, v) => { store.set(k, v); return 'OK'; },
+  del: async (k) => store.delete(k),
+  incr: async (k) => { const n = (store.get(k) || 0) + 1; store.set(k, n); return n; },
+};
 
 export async function getRedis() {
-  if (client) return client;
-  client = createClient({ url: process.env.REDIS_URL });
-  client.on('error', (err) => console.log('Redis Error', err));
-  await client.connect();
-  return client;
+  return redis;
 }
 
-// Biar kayak kv.get / kv.set yang kemarin, tapi auto JSON
 export async function kvGet(key) {
-  const r = await getRedis();
-  const val = await r.get(key);
+  const val = await redis.get(key);
   if (!val) return null;
   try { return JSON.parse(val); } catch { return val; }
 }
 
 export async function kvSet(key, value) {
-  const r = await getRedis();
-  await r.set(key, JSON.stringify(value));
+  await redis.set(key, JSON.stringify(value));
 }
