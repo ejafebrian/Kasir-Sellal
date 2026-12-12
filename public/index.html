@@ -2,10 +2,18 @@
 <html lang="id">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>Sistem Kasir &amp; Manajemen Warung</title>
   <meta name="description" content="Sistem Kasir &amp; Manajemen Warung dengan manajemen stok otomatis, laporan penjualan, pengaturan warung, dan printer thermal Bluetooth.">
-  <script src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit" async defer></script>
+  <meta name="theme-color" content="#E31E24">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="POS">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" type="image/svg+xml" href="/icon.svg">
+  <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png">
   <style>
     :root {
       --red: #E31E24;
@@ -28,16 +36,156 @@
 
     body {
       margin: 0;
+      min-height: 100dvh;
       background: var(--bg);
       color: var(--text);
+      overscroll-behavior-y: contain;
       -webkit-tap-highlight-color: transparent;
+    }
+
+    body.pwa-standalone header,
+    body.pwa-standalone .tabs,
+    body.pwa-standalone .subtabs,
+    body.pwa-standalone button {
+      user-select: none;
+    }
+
+    /* PWA Splash Screen */
+    .pwa-splash {
+      position: fixed;
+      inset: 0;
+      z-index: 120;
+      background: linear-gradient(160deg, #E31E24 0%, #B91C1C 100%);
+      color: #fff;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      transition: opacity 0.28s ease, visibility 0.28s ease;
+    }
+
+    .pwa-splash.fade-out {
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+    }
+
+    .pwa-splash-icon {
+      width: 96px;
+      height: 96px;
+      border-radius: 24px;
+      box-shadow: 0 14px 32px rgba(0, 0, 0, 0.28);
+      margin-bottom: 16px;
+      animation: splashPop 0.45s ease;
+    }
+
+    .pwa-splash-title {
+      font-size: 22px;
+      font-weight: 800;
+      letter-spacing: 0.3px;
+    }
+
+    .pwa-splash-sub {
+      font-size: 13px;
+      color: var(--yellow);
+      font-weight: 600;
+      margin-top: 4px;
+    }
+
+    .pwa-splash-loader {
+      width: 140px;
+      height: 4px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.24);
+      overflow: hidden;
+      margin-top: 22px;
+    }
+
+    .pwa-splash-loader::after {
+      content: '';
+      display: block;
+      width: 48%;
+      height: 100%;
+      background: var(--yellow);
+      border-radius: 999px;
+      animation: splashSlide 1s infinite ease-in-out;
+    }
+
+    @keyframes splashPop {
+      from { opacity: 0; transform: scale(0.88); }
+      to { opacity: 1; transform: scale(1); }
+    }
+
+    @keyframes splashSlide {
+      0% { transform: translateX(-100%); }
+      100% { transform: translateX(260%); }
+    }
+
+    /* Connectivity & Update Banners */
+    .pwa-status-banner {
+      position: fixed;
+      bottom: 16px;
+      left: 16px;
+      z-index: 85;
+      background: #991B1B;
+      color: #fff;
+      padding: 10px 14px;
+      border-radius: 12px;
+      font-size: 12.5px;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.24);
+      max-width: calc(100vw - 32px);
+    }
+
+    .pwa-status-banner.update {
+      background: #1F2937;
+      border: 1px solid var(--yellow);
+      bottom: auto;
+      top: 14px;
+      right: 14px;
+      left: auto;
+    }
+
+    .pwa-install-card {
+      margin-top: 14px;
+      padding: 12px 14px;
+      border-radius: 12px;
+      background: #FFFBEB;
+      border: 1px solid #FDE68A;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      text-align: left;
+    }
+
+    .pwa-guide-step {
+      display: flex;
+      gap: 10px;
+      align-items: flex-start;
+      padding: 10px 12px;
+      background: #FFFBEB;
+      border: 1px solid #FDE68A;
+      border-radius: 12px;
+      margin-top: 8px;
+      font-size: 13px;
+      line-height: 1.45;
+    }
+
+    .pwa-guide-step.active-platform {
+      border-color: var(--red);
+      background: #FEF2F2;
     }
 
     /* Header */
     header {
       background: var(--red);
       color: #fff;
-      padding: 10px 18px;
+      padding: calc(10px + env(safe-area-inset-top)) 18px 10px;
       display: flex;
       justify-content: space-between;
       align-items: center;
@@ -806,7 +954,7 @@
         right: 0;
         background: var(--red);
         color: #fff;
-        padding: 10px 14px;
+        padding: 10px 14px calc(10px + env(safe-area-inset-bottom));
         display: flex;
         justify-content: space-between;
         align-items: center;
@@ -930,6 +1078,23 @@
   </style>
 </head>
 <body>
+  <div id="pwaSplashScreen" class="pwa-splash" role="status" aria-label="Memuat POS System">
+    <img src="/icons/icon-192.png" alt="POS System" class="pwa-splash-icon">
+    <div class="pwa-splash-title">POS System</div>
+    <div class="pwa-splash-sub">Memuat aplikasi kasir...</div>
+    <div class="pwa-splash-loader"></div>
+  </div>
+
+  <div id="offlineBanner" class="pwa-status-banner hidden" role="alert">
+    <span>⚠️</span>
+    <span>Koneksi internet terputus — sambungkan kembali untuk transaksi.</span>
+  </div>
+
+  <div id="pwaUpdateBanner" class="pwa-status-banner update hidden">
+    <span>🔄 Versi baru tersedia</span>
+    <button id="btnApplyPwaUpdate" type="button" class="btn-yellow btn-sm">Perbarui</button>
+  </div>
+
   <div id="globalLoadingBar" class="loading-bar hidden"></div>
   <div id="printRoot"></div>
 
@@ -948,9 +1113,17 @@
           <input id="loginPassword" type="password" autocomplete="current-password" placeholder="Masukkan password" required>
           <button id="btnTogglePass" type="button" class="btn-outline btn-sm" style="width: auto;">Lihat</button>
         </div>
-        <div id="loginTurnstileContainer" style="margin-top: 14px; display: flex; justify-content: center; min-height: 65px;"></div>
+        <div id="loginTurnstileContainer" class="hidden" style="margin-top: 14px; display: flex; justify-content: center; min-height: 65px;"></div>
         <button id="btnLoginSubmit" type="submit" class="btn-red" style="margin-top: 12px;">Masuk Kasir</button>
       </form>
+
+      <div id="loginInstallBanner" class="pwa-install-card hidden">
+        <div style="min-width: 0;">
+          <b style="font-size: 13px; color: var(--red); display: block;">📲 Install Aplikasi POS</b>
+          <span style="font-size: 12px; color: #4B5563;">Buka langsung dari layar utama seperti aplikasi mobile.</span>
+        </div>
+        <button id="btnLoginInstallApp" type="button" class="btn-yellow btn-sm" style="flex-shrink: 0;">Install App</button>
+      </div>
 
       <p style="margin: 16px 0 0; font-size: 12px; color: var(--muted);">powered by <b>pan.tech</b></p>
     </div>
@@ -966,6 +1139,9 @@
         </div>
       </div>
       <div class="header-actions">
+        <button id="btnHeaderInstall" type="button" class="btn-outline btn-sm hidden" style="background: rgba(255,255,255,0.96); color: var(--red); border-color: var(--yellow);">
+          📲 Install App
+        </button>
         <button id="btnHeaderPrinter" type="button" class="btn-outline btn-sm" style="background: rgba(255,255,255,0.96);">
           🖨️ <span id="headerPrinterLabel">Printer: Tidak Terhubung</span>
         </button>
@@ -1214,6 +1390,15 @@
                 </form>
                 <div id="tabelUsers" class="table-wrap"></div>
               </div>
+
+              <div id="pwaSettingsCard" class="subcard">
+                <h4 style="margin: 0 0 8px;">E. Aplikasi Mobile &amp; Desktop (PWA)</h4>
+                <p id="pwaSettingsStatus" style="margin: 0 0 10px; font-size: 13px; color: #374151;">Memeriksa status instalasi...</p>
+                <div class="flex flex-wrap">
+                  <button id="btnSettingsInstallApp" type="button" class="btn-red hidden">📲 Install App ke Perangkat</button>
+                  <button id="btnSettingsCheckUpdate" type="button" class="btn-outline">🔄 Cek Pembaruan Aplikasi</button>
+                </div>
+              </div>
             </div>
           </div>
         </div>
@@ -1457,6 +1642,45 @@
       <div class="flex" style="margin-top: 12px;">
         <button id="btnTxDetailReprint" type="button" class="btn-green">Cetak Ulang Struk</button>
       </div>
+    </div>
+  </div>
+
+  <!-- PWA INSTALL GUIDE MODAL -->
+  <div id="pwaInstallModal" class="modal-overlay hidden">
+    <div class="modal-card confirm-card">
+      <div class="row" style="margin-top: 0;">
+        <h3 style="margin: 0;">📲 Install POS System</h3>
+        <button id="btnClosePwaInstallModal" type="button" class="btn-gray btn-sm">Tutup</button>
+      </div>
+      <p style="margin: 8px 0 6px; font-size: 13px; color: #4B5563; line-height: 1.5;">
+        Pasang aplikasi POS di layar utama agar terbuka penuh tanpa address bar browser dan lebih cepat diakses:
+      </p>
+      <div id="guideIos" class="pwa-guide-step">
+        <span>🍎</span>
+        <div>
+          <b>iPhone / iPad (Safari):</b><br>
+          1. Ketuk tombol <b>Share (Bagikan)</b> di bilah bawah/atas Safari.<br>
+          2. Gulir dan pilih <b>Add to Home Screen (Tambah ke Layar Utama)</b>.<br>
+          3. Ketuk <b>Add (Tambah)</b>.
+        </div>
+      </div>
+      <div id="guideAndroid" class="pwa-guide-step">
+        <span>🤖</span>
+        <div>
+          <b>Android (Chrome / Edge):</b><br>
+          1. Ketuk menu <b>⋮</b> di pojok kanan atas browser.<br>
+          2. Pilih <b>Install app</b> atau <b>Tambahkan ke layar utama</b>.<br>
+          3. Konfirmasi <b>Install</b>.
+        </div>
+      </div>
+      <div id="guideDesktop" class="pwa-guide-step">
+        <span>💻</span>
+        <div>
+          <b>Desktop (Chrome / Edge):</b><br>
+          Klik ikon <b>Install (⊕)</b> di ujung kanan address bar, atau buka menu browser <b>⋮ → Save and share / Apps → Install POS System</b>.
+        </div>
+      </div>
+      <button id="btnOkPwaInstallModal" type="button" class="btn-red" style="margin-top: 14px;">Mengerti</button>
     </div>
   </div>
 

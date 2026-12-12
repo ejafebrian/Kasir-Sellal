@@ -10,7 +10,6 @@ import {
 import { renderReceiptElement, DEFAULT_SELLAL_LOGO_SVG } from './receipt.js';
 import { printerService } from './printer.js';
 
-const TURNSTILE_SITEKEY = '0x4AAAAAAGsPUmIhvZXYYwS4';
 const POS_TAB_STORAGE_KEY = 'sellal_active_tab';
 const VALID_TABS = new Set(['kasir', 'produk', 'laporan', 'pengaturan']);
 
@@ -44,6 +43,8 @@ const state = {
   activeTab: 'kasir',
   posUser: null,
   posToken: null,
+  turnstileEnabled: false,
+  turnstileSiteKey: '',
   turnstileWidgetId: null,
   turnstileToken: '',
   storeSettings: {},
@@ -64,6 +65,10 @@ const state = {
   currentDetailTx: null,
   isCheckingOut: false,
   activeCheckoutClientTxId: null,
+  deferredInstallPrompt: null,
+  isPwaStandalone: false,
+  swRegistration: null,
+  waitingSw: null,
 };
 
 const el = (id) => document.getElementById(id);
@@ -245,15 +250,38 @@ async function loadPublicStoreBranding() {
         state.logoDataUrl = safeLogo;
         renderBrandLogoInto(el('loginLogoBox'), safeLogo, DEFAULT_LOGIN_LOGO_SVG, loginBrand.title);
       }
+      state.turnstileEnabled = Boolean(pub.turnstileEnabled && pub.turnstileSiteKey);
+      state.turnstileSiteKey = pub.turnstileSiteKey || '';
+      if (state.turnstileEnabled) {
+        initLoginTurnstile();
+      } else {
+        el('loginTurnstileContainer')?.classList.add('hidden');
+      }
     }
   } catch {
     // Non-blocking fallback to default SVG logo
+    el('loginTurnstileContainer')?.classList.add('hidden');
   }
 }
 
 // --- TURNSTILE WIDGET LIFECYCLE ---
+function ensureTurnstileScript() {
+  if (window.turnstile || document.querySelector('script[data-turnstile-sdk="1"]')) return;
+  const s = document.createElement('script');
+  s.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
+  s.async = true;
+  s.defer = true;
+  s.dataset.turnstileSdk = '1';
+  document.head.appendChild(s);
+}
+
 function renderLoginTurnstileWidget() {
   const container = el('loginTurnstileContainer');
+  if (!state.turnstileEnabled || !state.turnstileSiteKey) {
+    container?.classList.add('hidden');
+    return false;
+  }
+  container?.classList.remove('hidden');
   if (!container || !window.turnstile || typeof window.turnstile.render !== 'function') {
     return false;
   }
@@ -262,7 +290,7 @@ function renderLoginTurnstileWidget() {
   }
   state.turnstileToken = '';
   state.turnstileWidgetId = window.turnstile.render(container, {
-    sitekey: TURNSTILE_SITEKEY,
+    sitekey: state.turnstileSiteKey,
     action: 'login',
     theme: 'light',
     callback: (token) => {
@@ -279,6 +307,11 @@ function renderLoginTurnstileWidget() {
 }
 
 function initLoginTurnstile() {
+  if (!state.turnstileEnabled || !state.turnstileSiteKey) {
+    el('loginTurnstileContainer')?.classList.add('hidden');
+    return;
+  }
+  ensureTurnstileScript();
   if (renderLoginTurnstileWidget()) return;
   let attempts = 0;
   const timer = setInterval(() => {
@@ -314,7 +347,6 @@ function resetToLoginScreen() {
   el('mobileCartBar').classList.add('hidden');
   el('loginPage').classList.remove('hidden');
   loadPublicStoreBranding();
-  initLoginTurnstile();
   resetLoginTurnstile();
 }
 
@@ -379,7 +411,7 @@ async function handlePosLogin(e) {
 
   const hiddenInput = el('loginForm')?.querySelector('input[name="cf-turnstile-response"]');
   const turnstileToken = state.turnstileToken || hiddenInput?.value || '';
-  if (!turnstileToken) {
+  if (state.turnstileEnabled && !turnstileToken) {
     showToast('Silakan selesaikan verifikasi keamanan terlebih dahulu.', 'warning');
     return;
   }
@@ -2179,7 +2211,16 @@ async function boot() {
     showToast('Koneksi printer diputuskan.', 'info');
   });
 
-  const modalIds = ['productModal', 'userEditModal', 'receiptModal', 'stockModal', 'printerModal', 'txDetailModal'];
+  // PWA Install & Update Controls
+  el('btnLoginInstallApp')?.addEventListener('click', triggerPwaInstall);
+  el('btnHeaderInstall')?.addEventListener('click', triggerPwaInstall);
+  el('btnSettingsInstallApp')?.addEventListener('click', triggerPwaInstall);
+  el('btnSettingsCheckUpdate')?.addEventListener('click', checkForPwaUpdate);
+  el('btnApplyPwaUpdate')?.addEventListener('click', applyPendingPwaUpdate);
+  el('btnClosePwaInstallModal')?.addEventListener('click', () => el('pwaInstallModal').classList.add('hidden'));
+  el('btnOkPwaInstallModal')?.addEventListener('click', () => el('pwaInstallModal').classList.add('hidden'));
+
+  const modalIds = ['productModal', 'userEditModal', 'receiptModal', 'stockModal', 'printerModal', 'txDetailModal', 'pwaInstallModal'];
   modalIds.forEach((mId) => {
     const overlay = el(mId);
     if (!overlay) return;
@@ -2193,7 +2234,209 @@ async function boot() {
     }
   });
 
-  await restoreSession();
+  initPwaExperience();
+  try {
+    await restoreSession();
+  } finally {
+    hideSplashScreen();
+  }
+}
+
+// --- PWA INSTALL, UPDATES, SPLASH & CONNECTIVITY ---
+function hideSplashScreen() {
+  const splash = el('pwaSplashScreen');
+  if (!splash) return;
+  splash.classList.add('fade-out');
+  setTimeout(() => {
+    splash.remove();
+  }, 320);
+}
+
+function checkStandaloneMode() {
+  return (
+    window.matchMedia('(display-mode: standalone)').matches ||
+    window.navigator.standalone === true
+  );
+}
+
+function getPlatformKind() {
+  const ua = (navigator.userAgent || '').toLowerCase();
+  if (/iphone|ipad|ipod/.test(ua)) return 'ios';
+  if (/android/.test(ua)) return 'android';
+  return 'desktop';
+}
+
+function syncPwaInstallUi() {
+  state.isPwaStandalone = checkStandaloneMode();
+  document.body.classList.toggle('pwa-standalone', state.isPwaStandalone);
+
+  const showInstall = !state.isPwaStandalone;
+  el('loginInstallBanner')?.classList.toggle('hidden', !showInstall);
+  el('btnHeaderInstall')?.classList.toggle('hidden', !showInstall);
+  el('btnSettingsInstallApp')?.classList.toggle('hidden', !showInstall);
+
+  const hasPrompt = Boolean(state.deferredInstallPrompt);
+  const labelText = hasPrompt ? '📲 Install App' : '📲 Cara Install';
+  if (el('btnHeaderInstall')) el('btnHeaderInstall').textContent = labelText;
+  if (el('btnLoginInstallApp')) el('btnLoginInstallApp').textContent = hasPrompt ? 'Install App' : 'Panduan Install';
+
+  const statusEl = el('pwaSettingsStatus');
+  if (statusEl) {
+    if (state.isPwaStandalone) {
+      statusEl.textContent = '✅ Aplikasi sudah terpasang dan berjalan dalam mode Standalone.';
+    } else if (hasPrompt) {
+      statusEl.textContent = '📲 Aplikasi siap di-install langsung ke layar utama perangkat Anda.';
+    } else {
+      statusEl.textContent = '🌐 Berjalan di browser. Anda dapat memasang aplikasi ini ke layar utama melalui tombol di bawah.';
+    }
+  }
+}
+
+function openPwaInstallGuide() {
+  const kind = getPlatformKind();
+  el('guideIos')?.classList.toggle('active-platform', kind === 'ios');
+  el('guideAndroid')?.classList.toggle('active-platform', kind === 'android');
+  el('guideDesktop')?.classList.toggle('active-platform', kind === 'desktop');
+  el('pwaInstallModal')?.classList.remove('hidden');
+}
+
+async function triggerPwaInstall() {
+  if (state.isPwaStandalone) {
+    showToast('Aplikasi sudah terpasang di perangkat ini.', 'info');
+    return;
+  }
+  const promptEvent = state.deferredInstallPrompt;
+  if (!promptEvent) {
+    openPwaInstallGuide();
+    return;
+  }
+  try {
+    await promptEvent.prompt();
+    const choice = await promptEvent.userChoice;
+    if (choice?.outcome === 'accepted') {
+      state.deferredInstallPrompt = null;
+      showToast('POS System sedang dipasang ke perangkat Anda!', 'success');
+    } else {
+      showToast('Instalasi dibatalkan. Anda dapat meng-install kapan saja.', 'info');
+    }
+  } catch {
+    openPwaInstallGuide();
+  } finally {
+    syncPwaInstallUi();
+  }
+}
+
+function applyPendingPwaUpdate() {
+  if (state.waitingSw) {
+    state.waitingSw.postMessage({ type: 'SKIP_WAITING' });
+    el('pwaUpdateBanner')?.classList.add('hidden');
+  }
+}
+
+async function checkForPwaUpdate() {
+  if (!state.swRegistration) {
+    showToast('Service Worker belum aktif di browser ini.', 'info');
+    return;
+  }
+  try {
+    setLoading(true);
+    await state.swRegistration.update();
+    if (state.waitingSw || state.swRegistration.waiting) {
+      state.waitingSw = state.waitingSw || state.swRegistration.waiting;
+      el('pwaUpdateBanner')?.classList.remove('hidden');
+      showToast('Versi terbaru ditemukan! Klik Perbarui untuk memuat.', 'info');
+    } else {
+      showToast('Aplikasi sudah menggunakan versi terbaru.', 'success');
+    }
+  } catch {
+    showToast('Gagal memeriksa pembaruan. Periksa koneksi internet.', 'warning');
+  } finally {
+    setLoading(false);
+  }
+}
+
+function registerServiceWorker() {
+  if (!('serviceWorker' in navigator)) return;
+
+  let refreshing = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (refreshing || state.isCheckingOut) return;
+    refreshing = true;
+    window.location.reload();
+  });
+
+  navigator.serviceWorker
+    .register('/sw.js', { scope: '/', updateViaCache: 'none' })
+    .then((registration) => {
+      state.swRegistration = registration;
+
+      if (registration.waiting) {
+        state.waitingSw = registration.waiting;
+        el('pwaUpdateBanner')?.classList.remove('hidden');
+      }
+
+      registration.addEventListener('updatefound', () => {
+        const installing = registration.installing;
+        if (!installing) return;
+        installing.addEventListener('statechange', () => {
+          if (installing.state === 'installed' && navigator.serviceWorker.controller) {
+            state.waitingSw = installing;
+            el('pwaUpdateBanner')?.classList.remove('hidden');
+          }
+        });
+      });
+
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') {
+          registration.update().catch(() => {});
+        }
+      });
+    })
+    .catch((err) => {
+      console.warn('Service Worker registration skipped:', err?.message || err);
+    });
+}
+
+function initConnectivityBanner() {
+  const banner = el('offlineBanner');
+  if (!banner) return;
+  const syncOnlineState = (notify = false) => {
+    const online = navigator.onLine;
+    banner.classList.toggle('hidden', online);
+    if (notify) {
+      showToast(
+        online ? 'Koneksi internet tersambung kembali.' : 'Koneksi internet terputus.',
+        online ? 'success' : 'warning'
+      );
+    }
+  };
+  syncOnlineState(false);
+  window.addEventListener('online', () => syncOnlineState(true));
+  window.addEventListener('offline', () => syncOnlineState(true));
+}
+
+function initPwaExperience() {
+  syncPwaInstallUi();
+  initConnectivityBanner();
+  registerServiceWorker();
+
+  window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault();
+    state.deferredInstallPrompt = e;
+    syncPwaInstallUi();
+  });
+
+  window.addEventListener('appinstalled', () => {
+    state.deferredInstallPrompt = null;
+    state.isPwaStandalone = true;
+    syncPwaInstallUi();
+    showToast('POS System berhasil dipasang ke perangkat!', 'success');
+  });
+
+  const displayModeQuery = window.matchMedia('(display-mode: standalone)');
+  if (typeof displayModeQuery.addEventListener === 'function') {
+    displayModeQuery.addEventListener('change', syncPwaInstallUi);
+  }
 }
 
 boot();

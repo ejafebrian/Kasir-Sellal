@@ -1,0 +1,5 @@
+{
+  "name": "Sistem Kasir & Manajemen Warung",
+  "description": "Sistem Kasir & Manajemen Warung dengan manajemen stok otomatis, laporan penjualan, pengaturan warung, dan printer thermal Bluetooth.",
+  "requestFramePermissions": []
+}

@@ -96,12 +96,20 @@ app.get('/api/store-public', async (req, res, next) => {
     const rawName = String(settings?.storeName || '').trim();
     const rawSlogan = String(settings?.slogan || '').trim();
     const isDefaultBrand = !rawName || /sellal|kasir\s*pro/i.test(rawName);
+    const turnstileSecret = String(process.env.TURNSTILE_SECRET || process.env.TURNSTILE_SECRET_KEY || '').trim();
+    const turnstileSiteKey = String(process.env.TURNSTILE_SITEKEY || process.env.TURNSTILE_SITE_KEY || '').trim();
+    const hasTurnstileHosts = Boolean(
+      process.env.TURNSTILE_HOSTNAMES || process.env.NG_ALLOWED_HOSTS || process.env.APP_URL || process.env.VERCEL_URL
+    );
+    const turnstileEnabled = Boolean(turnstileSecret && turnstileSiteKey && hasTurnstileHosts);
     res.json({
       storeName: isDefaultBrand ? 'Sistem Kasir & Manajemen Warung' : rawName,
       slogan: isDefaultBrand
         ? 'Masuk ke akun kasir atau admin'
         : rawSlogan.replace(/sellal|kasir\s*pro/gi, '').trim() || 'Sistem Kasir & Manajemen Warung',
       logoDataUrl,
+      turnstileEnabled,
+      turnstileSiteKey: turnstileEnabled ? turnstileSiteKey : '',
     });
   } catch (err) {
     next(err);
@@ -184,6 +192,20 @@ app.use('/api', (req, res) => {
 });
 
 const publicDir = path.join(__dirname, 'public');
+
+app.get(['/manifest.webmanifest', '/manifest.json'], (req, res) => {
+  res.setHeader('Content-Type', 'application/manifest+json; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-cache');
+  res.sendFile(path.join(publicDir, 'manifest.webmanifest'));
+});
+
+app.get('/sw.js', (req, res) => {
+  res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+  res.setHeader('Service-Worker-Allowed', '/');
+  res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+  res.sendFile(path.join(publicDir, 'sw.js'));
+});
+
 app.use(express.static(publicDir));
 
 app.use((req, res) => {
