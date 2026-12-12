@@ -142,15 +142,11 @@ async function apiFetch(url, options = {}, hasRetriedAuth = false) {
       url.startsWith('/api/login') ||
       url.startsWith('/api/session') ||
       url.startsWith('/api/logout');
-    if (res.status === 401 && state.posUser && !isAuthRoute) {
-      if (!hasRetriedAuth) {
-        const refreshed = await refreshActiveSession();
-        if (refreshed?.authenticated) {
-          return apiFetch(url, options, true);
-        }
+    if (res.status === 401 && state.posUser && !isAuthRoute && !hasRetriedAuth) {
+      const refreshed = await refreshActiveSession();
+      if (refreshed?.authenticated) {
+        return apiFetch(url, options, true);
       }
-      resetToLoginScreen();
-      showToast('Sesi kasir berakhir. Silakan login kembali.', 'warning');
     }
     const err = new Error(sanitizeHttpErrorMessage(res.status, text, data));
     err.status = res.status;

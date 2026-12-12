@@ -61,7 +61,7 @@ async function requirePosAuth(req, res, next) {
     const cookieUser = !headerUser && cookieToken ? verifyPosToken(cookieToken, secret) : null;
     const posUser = headerUser || cookieUser;
     if (!posUser) {
-      return res.status(401).json({ message: 'Sesi kasir berakhir. Silakan login kembali.' });
+      return res.status(401).json({ message: 'Silakan login terlebih dahulu untuk mengakses fitur ini.' });
     }
     const authenticatedViaCookie = !headerUser && Boolean(cookieUser);
     const isMutating = !['GET', 'HEAD', 'OPTIONS'].includes(req.method.toUpperCase());
