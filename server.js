@@ -11,6 +11,7 @@ import settingsHandler from './lib/settings.js';
 import mediaHandler from './lib/media.js';
 import checkoutHandler from './lib/checkout.js';
 import laporanHandler from './lib/laporan.js';
+import laporanPdfHandler from './lib/laporanPdf.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -186,6 +187,7 @@ app.get('/api/media/:assetId', requirePosAuth, wrap(mediaHandler));
 app.all('/api/users', requirePosAdmin, wrap(usersHandler));
 app.post('/api/checkout', requirePosAuth, wrap(checkoutHandler));
 app.get('/api/laporan', requirePosAuth, wrap(laporanHandler));
+app.get('/api/laporan/pdf', requirePosAuth, wrap(laporanPdfHandler));
 
 app.use('/api', (req, res) => {
   res.status(404).json({ message: 'Endpoint API tidak ditemukan.' });

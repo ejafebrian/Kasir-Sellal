@@ -364,11 +364,45 @@ async function enterAuthenticatedApp(data, preferredTab = 'kasir') {
   el('app').classList.remove('hidden');
   el('infoUser').textContent = data.displayName || data.username;
   el('infoRolePill').textContent = data.role;
+  el('infoRolePill').classList.toggle('kasir', data.role !== 'Admin');
   el('namaKasir').textContent = `Kasir: ${data.username}`;
 
   const isAdmin = data.role === 'Admin';
   el('tabProduk').classList.toggle('hidden', !isAdmin);
   el('tabPengaturan').classList.toggle('hidden', !isAdmin);
+  el('tabLaporan').textContent = isAdmin ? '📊 Laporan Keuangan' : '📊 Laporan Shift';
+
+  // Differentiate Admin vs Kasir Dashboard Banner & Report Subtabs
+  const banner = el('roleWorkspaceBanner');
+  if (banner) {
+    banner.classList.remove('hidden');
+    banner.classList.toggle('kasir-mode', !isAdmin);
+    el('roleWorkspaceTitle').textContent = isAdmin ? '👑 Dashboard Admin' : '🧾 Dashboard Kasir';
+    el('roleWorkspaceSub').textContent = isAdmin
+      ? 'Akses lengkap: Kasir, Produk & Stok, Laporan Keuangan Toko, dan Pengaturan Akun & Toko.'
+      : `Mode Kasir (${data.displayName || data.username}): Fokus transaksi penjualan & laporan keuangan shift Anda.`;
+    const badge = el('roleWorkspaceBadge');
+    badge.className = isAdmin ? 'status-chip chip-amber' : 'status-chip chip-green';
+    badge.textContent = isAdmin ? '4 Modul Aktif' : '2 Modul Kasir';
+  }
+
+  // Kasir sees only own shift transactions & top products in Laporan
+  el('subTabRekapKasir')?.classList.toggle('hidden', !isAdmin);
+  el('subTabStokRendah')?.classList.toggle('hidden', !isAdmin);
+  el('subTabTxList').textContent = isAdmin ? 'Riwayat Transaksi' : 'Riwayat Transaksi Saya';
+  if (!isAdmin) {
+    el('subTabTxList').classList.add('active');
+    el('subTabRekapProduk').classList.remove('active');
+    el('subTabRekapKasir').classList.remove('active');
+    el('subTabStokRendah').classList.remove('active');
+    el('tabelLaporan').classList.remove('hidden');
+    el('tabelRekapProduk').classList.add('hidden');
+    el('tabelRekapKasir').classList.add('hidden');
+    el('tabelStokRendah').classList.add('hidden');
+  }
+  el('laporanScopeNote').textContent = isAdmin
+    ? '📊 Menampilkan laporan keuangan seluruh transaksi toko & semua kasir.'
+    : `🧾 Menampilkan laporan keuangan khusus shift akun kasir: ${data.displayName || data.username} (${data.username}).`;
 
   await applyStoreBranding();
   await loadProduk();
@@ -1403,14 +1437,39 @@ async function loadLaporan() {
     el('jmlItem').textContent = String(d.totalItem || 0);
     el('totalDiskonStat').textContent = rupiah(d.totalDiskon || 0);
 
+    renderLaporanMethodChips(d.byMethod || []);
     renderLaporanTxTable(d.data || []);
     renderTopProductsTable(d.topProducts || []);
-    renderCashierRecapTable(d.byCashier || []);
-    renderLowStockReportTable(d.lowStockProducts || []);
+    if (state.posUser?.role === 'Admin') {
+      renderCashierRecapTable(d.byCashier || []);
+      renderLowStockReportTable(d.lowStockProducts || []);
+    }
   } catch (err) {
     showToast(err.message, 'error');
   } finally {
     setLoading(false);
+  }
+}
+
+function renderLaporanMethodChips(methods) {
+  const container = el('laporanMethodChips');
+  if (!container) return;
+  container.textContent = '';
+  if (!Array.isArray(methods) || methods.length === 0) return;
+
+  for (const m of methods) {
+    const chip = document.createElement('div');
+    chip.className = 'method-chip-card';
+    const name = document.createElement('span');
+    name.className = 'status-chip chip-green';
+    name.textContent = m.metode;
+    const info = document.createElement('b');
+    info.textContent = rupiah(m.total);
+    const count = document.createElement('span');
+    count.style.color = '#6B7280';
+    count.textContent = `(${m.transaksi} trx)`;
+    chip.append(name, info, count);
+    container.appendChild(chip);
   }
 }
 
@@ -1686,49 +1745,78 @@ function openTxDetailModal(tx) {
   el('txDetailModal').classList.remove('hidden');
 }
 
-function exportLaporanCsv() {
-  const rows = state.laporan?.data || [];
-  if (rows.length === 0) {
-    showToast('Tidak ada data transaksi untuk diekspor.', 'warning');
-    return;
+async function downloadLaporanPdf() {
+  const filter = el('filterLaporan').value;
+  const params = new URLSearchParams({ filter });
+  if (filter === 'custom') {
+    const s = el('laporanStartDate').value;
+    const e = el('laporanEndDate').value;
+    if (s && e) {
+      if (s > e) {
+        showToast('Tanggal mulai tidak boleh melebihi tanggal akhir.', 'warning');
+        return;
+      }
+      params.set('startDate', s);
+      params.set('endDate', e);
+    }
   }
-  const csvCell = (val) => {
-    const raw = String(val ?? '');
-    const safe = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
-    return `"${safe.replace(/"/g, '""')}"`;
-  };
-  const lines = [
-    ['No Struk', 'Tanggal', 'Kasir', 'Pelanggan', 'Item', 'Subtotal', 'Diskon', 'Total', 'Metode', 'Dibayar', 'Kembalian'].join(','),
-  ];
-  for (const r of rows) {
-    const itemDesc = (r.items || []).map((i) => `${i.nama} x${i.qty}`).join('; ');
-    lines.push(
-      [
-        csvCell(r.txNumber || r.id),
-        csvCell(formatDateTimeId(r.createdAtIso)),
-        csvCell(r.kasir),
-        csvCell(r.pelanggan || '-'),
-        csvCell(itemDesc),
-        r.subtotal ?? r.total,
-        r.diskon || 0,
-        r.total,
-        csvCell(r.metode),
-        r.bayar,
-        r.kembalian,
-      ].join(',')
-    );
+
+  const btn = el('btnDownloadPdf');
+  const prevLabel = btn ? btn.textContent : '';
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = 'Menyiapkan PDF...';
   }
-  const storeSlug = String(state.storeSettings?.storeName || 'warung')
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-|-$/g, '') || 'warung';
-  const blob = new Blob(['\uFEFF' + lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = `laporan-${storeSlug}-${new Date().toISOString().slice(0, 10)}.csv`;
-  a.click();
-  URL.revokeObjectURL(a.href);
-  showToast('Laporan CSV berhasil diunduh.', 'success');
+  setLoading(true);
+
+  try {
+    const headers = {
+      'X-Requested-With': 'XMLHttpRequest',
+      ...(state.posToken ? { 'X-POS-Token': state.posToken } : {}),
+    };
+    const res = await fetch(`/api/laporan/pdf?${params.toString()}`, {
+      credentials: 'same-origin',
+      headers,
+    });
+
+    if (!res.ok) {
+      let msg = `Gagal membuat PDF (${res.status}).`;
+      try {
+        const errJson = await res.json();
+        if (errJson?.message) msg = errJson.message;
+      } catch {
+        // Ignore JSON parse fallback
+      }
+      throw new Error(msg);
+    }
+
+    const blob = await res.blob();
+    const cd = res.headers.get('content-disposition') || '';
+    const match = /filename="?([^";\n]+)"?/i.exec(cd);
+    const storeSlug = String(state.storeSettings?.storeName || 'pos')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-|-$/g, '') || 'pos';
+    const filename = match?.[1] || `laporan-keuangan-${storeSlug}-${new Date().toISOString().slice(0, 10)}.pdf`;
+
+    const blobUrl = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = blobUrl;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(blobUrl), 1500);
+    showToast('Laporan keuangan PDF berhasil diunduh!', 'success');
+  } catch (err) {
+    showToast(err.message || 'Gagal mengunduh laporan PDF.', 'error');
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = prevLabel || '📄 Download Laporan PDF';
+    }
+    setLoading(false);
+  }
 }
 
 // --- STORE SETTINGS & STAFF MANAGEMENT ---
@@ -2055,7 +2143,7 @@ async function boot() {
     if (!isCustom) loadLaporan();
   });
   el('btnTerapkanTanggal').addEventListener('click', loadLaporan);
-  el('btnExportCsv').addEventListener('click', exportLaporanCsv);
+  el('btnDownloadPdf').addEventListener('click', downloadLaporanPdf);
 
   const reportTabs = [
     ['subTabTxList', 'tabelLaporan'],

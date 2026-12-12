@@ -261,9 +261,66 @@
       background: var(--yellow);
       color: #111;
       font-size: 11px;
-      padding: 2px 7px;
+      padding: 2px 8px;
       border-radius: 999px;
       font-weight: 800;
+    }
+
+    .role-pill.kasir {
+      background: #DCFCE7;
+      color: #166534;
+    }
+
+    .role-workspace-banner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+      padding: 10px 14px;
+      border-radius: 12px;
+      margin-bottom: 12px;
+      border: 1px solid #FDE68A;
+      background: linear-gradient(135deg, #FFFBEB 0%, #FEF3C7 100%);
+    }
+
+    .role-workspace-banner.kasir-mode {
+      border-color: #BBF7D0;
+      background: linear-gradient(135deg, #F0FDF4 0%, #DCFCE7 100%);
+    }
+
+    .role-workspace-title {
+      font-size: 14px;
+      font-weight: 800;
+      color: #991B1B;
+    }
+
+    .role-workspace-banner.kasir-mode .role-workspace-title {
+      color: #166534;
+    }
+
+    .role-workspace-sub {
+      font-size: 12.5px;
+      color: #4B5563;
+      margin-top: 2px;
+    }
+
+    .method-chips-row {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-top: 10px;
+    }
+
+    .method-chip-card {
+      background: #FFFDF5;
+      border: 1px solid #FDE68A;
+      border-radius: 10px;
+      padding: 7px 12px;
+      font-size: 12px;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
     }
 
     /* Main Workspace Layout */
@@ -1156,11 +1213,19 @@
     <div id="mainWrap" class="wrap">
       <!-- LEFT / MAIN WORKSPACE -->
       <div class="card">
+        <div id="roleWorkspaceBanner" class="role-workspace-banner hidden">
+          <div>
+            <div id="roleWorkspaceTitle" class="role-workspace-title"></div>
+            <div id="roleWorkspaceSub" class="role-workspace-sub"></div>
+          </div>
+          <span id="roleWorkspaceBadge" class="status-chip chip-amber"></span>
+        </div>
+
         <div class="tabs">
           <button id="tabKasir" type="button" class="active">🛒 Kasir</button>
           <button id="tabProduk" type="button" class="hidden">📦 Produk &amp; Stok</button>
           <button id="tabLaporan" type="button">📊 Laporan</button>
-          <button id="tabPengaturan" type="button" class="hidden">🏪 Pengaturan Toko</button>
+          <button id="tabPengaturan" type="button" class="hidden">⚙️ Pengaturan &amp; Akun</button>
         </div>
 
         <!-- PANEL KASIR -->
@@ -1224,12 +1289,18 @@
 
         <!-- PANEL LAPORAN (FULL WIDTH SPACIOUS UX) -->
         <div id="panelLaporan" class="hidden">
+          <div id="laporanScopeBanner" class="alert-banner info" style="margin-bottom: 12px;">
+            <span id="laporanScopeNote">Ringkasan laporan keuangan penjualan.</span>
+          </div>
+
           <div class="stat">
             <div class="stat-card">Total Pendapatan<b id="omzetHari">Rp 0</b></div>
             <div class="stat-card">Total Transaksi<b id="jmlTransaksi">0</b></div>
             <div class="stat-card">Item Terjual<b id="jmlItem">0</b></div>
             <div class="stat-card">Total Diskon<b id="totalDiskonStat">Rp 0</b></div>
           </div>
+
+          <div id="laporanMethodChips" class="method-chips-row"></div>
 
           <div class="flex flex-wrap" style="margin-top: 12px;">
             <select id="filterLaporan" style="max-width: 240px;">
@@ -1245,7 +1316,7 @@
               <input id="laporanEndDate" type="date" style="max-width: 170px;">
               <button id="btnTerapkanTanggal" type="button" class="btn-red btn-auto">Terapkan</button>
             </div>
-            <button id="btnExportCsv" type="button" class="btn-green btn-auto" style="margin-left: auto;">⬇ Export CSV / Excel</button>
+            <button id="btnDownloadPdf" type="button" class="btn-red btn-auto" style="margin-left: auto;">📄 Download Laporan PDF</button>
           </div>
 
           <div class="subtabs">
