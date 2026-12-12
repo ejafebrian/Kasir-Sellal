@@ -1,5 +1,4 @@
-import { Redis } from '@upstash/redis';
-const kv = Redis.fromEnv();
+import { kvGet, kvSet } from './_redis.js';
 
 const DEFAULT = [
   { id: 1, nama: 'Fried Chicken Original', harga: 12000, stok: 50, kategori: 'Fried Chicken' },
@@ -13,23 +12,23 @@ const DEFAULT = [
 ];
 
 export default async function handler(req, res) {
-  let produk = await kv.get('sellal:produk');
-  if (!produk) { produk = DEFAULT; await kv.set('sellal:produk', produk); }
+  let produk = await kvGet('sellal:produk');
+  if (!produk) { produk = DEFAULT; await kvSet('sellal:produk', produk); }
   if (req.method === 'GET') return res.json(produk);
   if (req.method === 'POST') {
     const { nama, harga, stok, kategori } = req.body;
     const baru = { id: Date.now(), nama, harga: +harga, stok: +stok, kategori };
-    produk.push(baru); await kv.set('sellal:produk', produk);
+    produk.push(baru); await kvSet('sellal:produk', produk);
     return res.json(baru);
   }
   if (req.method === 'PUT') {
     const { id, nama, harga, stok, kategori } = req.body;
     produk = produk.map(p => p.id == id ? { ...p, nama, harga: +harga, stok: +stok, kategori } : p);
-    await kv.set('sellal:produk', produk); return res.json({ message: 'Diupdate!' });
+    await kvSet('sellal:produk', produk); return res.json({ message: 'Diupdate!' });
   }
   if (req.method === 'DELETE') {
     const { id } = req.query;
-    produk = produk.filter(p => p.id != id); await kv.set('sellal:produk', produk);
+    produk = produk.filter(p => p.id != id); await kvSet('sellal:produk', produk);
     return res.json({ message: 'Dihapus!' });
   }
   res.status(405).json({ message: 'Method salah' });
