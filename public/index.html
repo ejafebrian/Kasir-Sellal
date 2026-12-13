@@ -1594,7 +1594,7 @@
                 <textarea id="setStaticQrisCode" rows="3" placeholder="00020101021126...6304XXXX (kosongkan jika hanya memakai mode Sandbox)"></textarea>
                 <label class="checkbox-row">
                   <input id="setQrisSandboxMode" type="checkbox" checked>
-                  <span>Aktifkan Mode Sandbox &amp; Simulasi Pembayaran QRIS DANA</span>
+                  <span>Aktifkan Mode Sandbox QRIS (EMVCo Contoh)</span>
                 </label>
                 <div class="flex flex-wrap" style="margin-top: 10px;">
                   <button id="btnSaveQrisSettings" type="button" class="btn-red btn-sm">Simpan Kode QRIS Toko</button>
@@ -1629,9 +1629,9 @@
               </div>
 
               <div class="subcard">
-                <h4 style="margin: 0 0 6px;">G. Pembaca Notifikasi HP DANA (Tanpa API DANA)</h4>
+                <h4 style="margin: 0 0 6px;">G. Penerima Notifikasi Otomatis DANA</h4>
                 <p style="margin: 0 0 6px; font-size: 12.5px; color: var(--muted);">
-                  Tidak menggunakan API DANA. Pembayaran QRIS dinyatakan lunas otomatis saat notifikasi uang masuk dari aplikasi DANA muncul di bagian atas HP Android dan diteruskan ke endpoint ini.
+                  Pembayaran QRIS otomatis lunas &amp; langsung cetak struk saat notifikasi <b>Pembayaran Masuk</b> dari aplikasi DANA di HP Android diteruskan ke endpoint ini (tanpa input teks manual).
                 </p>
                 <p id="danaWebhookStatusText" style="margin: 0 0 8px; font-size: 12.5px; color: #374151;"></p>
                 <label>Endpoint Penerima Notifikasi HP DANA</label>
@@ -1654,12 +1654,13 @@
                   </div>
                 </div>
                 <details style="margin-top: 10px; font-size: 12px; color: #374151;">
-                  <summary style="cursor: pointer; font-weight: 700;">📱 Cara Hubungkan Notifikasi Bar Atas HP Android (MacroDroid / Tasker)</summary>
+                  <summary style="cursor: pointer; font-weight: 700;">📱 Cara Hubungkan Notifikasi HP Android (MacroDroid / Tasker)</summary>
                   <div class="mono-box" style="margin-top: 6px;">
                     1. Trigger MacroDroid: <b>Notifikasi Diterima</b> dari aplikasi <b>DANA / DANA Bisnis</b>.<br>
                     2. Action: <b>HTTP Request (POST)</b> ke URL Lengkap + Token di atas (atau pakai Header <b>X-Webhook-Secret</b>).<br>
                     3. Content-Type: <b>application/json</b>, Body JSON:<br>
-                    {"packageName":"{notif_app_package}","appName":"DANA","title":"{notif_title}","text":"{notif_text}"}
+                    {"packageName":"{notif_app_package}","appName":"DANA","title":"{notif_title}","text":"{notif_text}"}<br>
+                    4. Format notifikasi DANA yang didukung: judul <b>Pembayaran Masuk</b>, isi <b>Rp 100 diterima di NamaMerchant.</b>
                   </div>
                 </details>
                 <div id="danaNotificationsList" style="margin-top: 10px;"></div>
@@ -1910,7 +1911,7 @@
     </div>
   </div>
 
-  <!-- QRIS DINAMIS & LISTENER NOTIFIKASI HP DANA MODAL (TANPA API DANA) -->
+  <!-- QRIS DINAMIS & PEMBAYARAN OTOMATIS NOTIFIKASI DANA MODAL -->
   <div id="qrisPaymentModal" class="modal-overlay hidden">
     <div class="modal-card">
       <div class="row" style="margin-top: 0;">
@@ -1927,7 +1928,7 @@
 
       <div id="qrisModalStatusBox" class="qris-status-pill" style="margin-top: 8px;">
         <span class="qris-pulse-dot"></span>
-        <span id="qrisModalStatusText">Menunggu notifikasi DANA masuk di HP...</span>
+        <span id="qrisModalStatusText">Menunggu notifikasi Pembayaran Masuk dari aplikasi DANA...</span>
       </div>
 
       <div class="qris-qr-frame">
@@ -1936,16 +1937,8 @@
         <small style="color: var(--muted); font-size: 12px;">Pindai QRIS di atas — nominal tagihan terisi otomatis.</small>
       </div>
 
-      <div class="subcard" style="margin-top: 10px;">
-        <b style="font-size: 12.5px;">📲 Pembaca Notifikasi DANA HP (Tanpa API DANA)</b>
-        <p style="margin: 4px 0 6px; font-size: 12px; color: var(--muted);">
-          Saat notifikasi DANA masuk muncul di atas HP Android (otomatis via penerus notifikasi atau ditempel di bawah) dengan nominal yang sama, pembayaran otomatis selesai dan langsung lanjut ke cetak struk.
-        </p>
-        <textarea id="qrisDanaPasteText" rows="2" placeholder="Tempel teks notifikasi DANA dari HP, misal: Kamu menerima Rp 25.000 via QRIS"></textarea>
-        <div class="flex flex-wrap" style="margin-top: 8px;">
-          <button id="btnQrisSimulateDana" type="button" class="btn-green">Baca Notifikasi DANA</button>
-          <button id="btnQrisManualConfirm" type="button" class="btn-yellow">Lunas Manual &amp; Cetak Struk</button>
-        </div>
+      <div class="flex" style="margin-top: 12px;">
+        <button id="btnQrisManualConfirm" type="button" class="btn-yellow">Lunas Manual &amp; Cetak Struk</button>
       </div>
     </div>
   </div>

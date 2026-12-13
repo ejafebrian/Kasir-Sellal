@@ -1731,7 +1731,7 @@ async function handleQrisPaidCompletion(intent, transaction) {
   resetCartFields();
   loadProduk(isAdminUser());
   loadLaporan();
-  loadDanaNotifications();
+  if (isAdminUser()) loadDanaNotifications();
 
   setTimeout(async () => {
     el('qrisPaymentModal')?.classList.add('hidden');
@@ -1779,9 +1779,8 @@ async function openQrisCheckoutModal(cartTotals) {
 
     const statusBox = el('qrisModalStatusBox');
     statusBox?.classList.remove('paid');
-    el('qrisModalStatusText').textContent = 'Menunggu notifikasi DANA masuk di HP...';
+    el('qrisModalStatusText').textContent = 'Menunggu notifikasi Pembayaran Masuk dari aplikasi DANA...';
 
-    el('qrisDanaPasteText').value = '';
     el('qrisPaymentModal').classList.remove('hidden');
 
     // Mulai SSE real-time listener + fallback polling 1.5 detik
@@ -1839,38 +1838,6 @@ async function cancelActiveQrisModal() {
     } catch {
       // Abaikan error pembatalan non-kritis
     }
-  }
-}
-
-async function simulateDanaNotificationForActiveIntent() {
-  if (!state.activeQrisIntent) return;
-  const rawText = el('qrisDanaPasteText').value.trim();
-  if (!rawText && state.storeSettings?.qrisSandboxMode === false) {
-    showToast('Tempel isi notifikasi DANA dari HP Anda pada kotak di atas.', 'warning');
-    el('qrisDanaPasteText')?.focus();
-    return;
-  }
-  const btn = el('btnQrisSimulateDana');
-  btn.disabled = true;
-  try {
-    setLoading(true);
-    const res = await apiFetch('/api/qris/sandbox-simulate-dana', {
-      method: 'POST',
-      body: JSON.stringify({
-        intentId: state.activeQrisIntent.id,
-        rawText,
-      }),
-    });
-    if (res.matched && res.transaction) {
-      await handleQrisPaidCompletion(res.intent, res.transaction);
-    } else {
-      showToast(res.message || 'Notifikasi terbaca namun nominal tidak cocok dengan tagihan.', 'warning');
-    }
-  } catch (err) {
-    showToast(err.message, 'error');
-  } finally {
-    btn.disabled = false;
-    setLoading(false);
   }
 }
 
@@ -3406,7 +3373,6 @@ async function boot() {
 
   // QRIS Checkout Modal Controls
   el('btnQrisCancel')?.addEventListener('click', cancelActiveQrisModal);
-  el('btnQrisSimulateDana')?.addEventListener('click', simulateDanaNotificationForActiveIntent);
   el('btnQrisManualConfirm')?.addEventListener('click', confirmManualQrisPayment);
   el('setLogoFile').addEventListener('change', async (e) => {
     const file = e.target.files?.[0];

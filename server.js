@@ -33,7 +33,6 @@ import {
   getSampleStaticQrisHandler,
   rotateDanaWebhookSecretHandler,
   sandboxConvertHandler,
-  sandboxSimulateDanaHandler,
   streamQrisIntentHandler,
 } from './lib/qrisHandler.js';
 
@@ -92,6 +91,7 @@ app.use('/api', (req, res, next) => {
 
 app.use(express.json({ limit: '1mb' }));
 app.use(express.urlencoded({ extended: true, limit: '1mb' }));
+app.use(express.text({ type: 'text/*', limit: '256kb' }));
 app.use((req, res, next) => {
   if (req.body === undefined) req.body = {};
   next();
@@ -407,7 +407,6 @@ app.get('/api/qris/intent/:intentId', requirePosAuth, wrap(getQrisIntentHandler)
 app.get('/api/qris/stream/:intentId', requirePosAuth, wrap(streamQrisIntentHandler));
 app.post('/api/qris/cancel', requirePosAuth, wrap(cancelQrisIntentHandler));
 app.post('/api/qris/confirm-manual', requirePosAuth, wrap(confirmManualQrisHandler));
-app.post('/api/qris/sandbox-simulate-dana', requirePosAuth, wrap(sandboxSimulateDanaHandler));
 app.get('/api/qris/notifications', requirePosAuth, wrap(getDanaNotificationsHandler));
 app.post('/api/qris/webhook-token', requirePosAdmin, wrap(rotateDanaWebhookSecretHandler));
 app.post('/api/qris/dana-webhook', webhookRateLimiter, wrap(danaWebhookHandler));
