@@ -5,10 +5,11 @@ import { getMediaAsset, sanitizePublicStoreSettings, withDbRead, withDbTransacti
 import {
   buildPosSessionCookie,
   createSessionRecord,
-  findSessionUser,
   getTurnstileConfig,
+  inspectSessionToken,
   normalizeUserRole,
   parseCookies,
+  recordAuthEvent,
   revokeSessionToken,
 } from './lib/_auth.js';
 import loginHandler, { setupAdminHandler } from './lib/login.js';
@@ -86,37 +87,76 @@ async function resolveAuthenticatedSession(req) {
   const effectiveHeaderToken = headerToken || queryToken;
   const cookieToken = parseCookies(req.headers.cookie).pos_session || '';
 
+  recordAuthEvent('SESSION_VALIDATION_STARTED', {
+    method: req.method,
+    path: req.path,
+    via: effectiveHeaderToken ? (cookieToken ? 'header+cookie' : 'header') : cookieToken ? 'cookie' : 'none',
+  });
+
   return withDbRead((db) => {
-    const headerMatch = effectiveHeaderToken ? findSessionUser(db, effectiveHeaderToken) : null;
-    if (headerMatch) {
+    const headerInspection = effectiveHeaderToken ? inspectSessionToken(db, effectiveHeaderToken) : null;
+    if (headerInspection?.ok) {
+      recordAuthEvent('SESSION_VALIDATION_SUCCESS', {
+        method: req.method,
+        path: req.path,
+        username: headerInspection.user.username,
+        role: headerInspection.user.role,
+        via: 'header',
+      });
       return {
-        user: headerMatch.user,
-        session: headerMatch.session,
+        ok: true,
+        user: headerInspection.user,
+        session: headerInspection.session,
         token: effectiveHeaderToken,
         authenticatedViaCookie: false,
         storeSettings: sanitizePublicStoreSettings(db.storeSettings),
       };
     }
-    const cookieMatch = cookieToken ? findSessionUser(db, cookieToken) : null;
-    if (cookieMatch) {
+
+    const cookieInspection = cookieToken ? inspectSessionToken(db, cookieToken) : null;
+    if (cookieInspection?.ok) {
+      recordAuthEvent('SESSION_VALIDATION_SUCCESS', {
+        method: req.method,
+        path: req.path,
+        username: cookieInspection.user.username,
+        role: cookieInspection.user.role,
+        via: 'cookie',
+      });
       return {
-        user: cookieMatch.user,
-        session: cookieMatch.session,
+        ok: true,
+        user: cookieInspection.user,
+        session: cookieInspection.session,
         token: cookieToken,
         authenticatedViaCookie: true,
         storeSettings: sanitizePublicStoreSettings(db.storeSettings),
       };
     }
-    return null;
+
+    const failureReason =
+      headerInspection?.reason || cookieInspection?.reason || 'MISSING_TOKEN';
+    recordAuthEvent('SESSION_VALIDATION_FAILED', {
+      method: req.method,
+      path: req.path,
+      reason: failureReason,
+    });
+    return { ok: false, reason: failureReason };
   });
 }
 
 async function requirePosAuth(req, res, next) {
   try {
     const resolved = await resolveAuthenticatedSession(req);
-    if (!resolved) {
+    if (!resolved || !resolved.ok) {
+      const reason = resolved?.reason || 'MISSING_TOKEN';
+      recordAuthEvent('API_UNAUTHORIZED', {
+        method: req.method,
+        path: req.path,
+        reason,
+        status: 401,
+      });
       return res.status(401).json({
         code: 'UNAUTHENTICATED',
+        reason,
         message: 'Silakan login terlebih dahulu untuk mengakses fitur ini.',
       });
     }
@@ -124,6 +164,7 @@ async function requirePosAuth(req, res, next) {
     if (resolved.authenticatedViaCookie && isMutating && !isValidCsrfRequest(req)) {
       return res.status(403).json({
         code: 'FORBIDDEN',
+        reason: 'CSRF_CHECK_FAILED',
         message: 'Permintaan ditolak oleh validasi keamanan (CSRF).',
       });
     }
@@ -145,6 +186,7 @@ function requirePosAdmin(req, res, next) {
     if (!req.posUser || normalizeUserRole(req.posUser.role) !== 'Admin') {
       return res.status(403).json({
         code: 'FORBIDDEN',
+        reason: 'ADMIN_ROLE_REQUIRED',
         message: 'Akses ditolak. Fitur ini khusus Admin.',
       });
     }
@@ -157,7 +199,7 @@ app.get('/api/store-public', async (req, res, next) => {
     res.setHeader('Cache-Control', 'no-store');
     const { settings, needsAdminSetup } = await withDbRead((db) => ({
       settings: db.storeSettings,
-      needsAdminSetup: !db.users.some((u) => u.role === 'Admin'),
+      needsAdminSetup: !db.users.some((u) => normalizeUserRole(u.role) === 'Admin'),
     }));
     let logoDataUrl = '';
     if (settings?.logoAssetId) {
@@ -189,23 +231,51 @@ app.post('/api/login', wrap(loginHandler));
 
 async function handleSessionOrRefresh(req, res, forceRefresh = false) {
   res.setHeader('Cache-Control', 'no-store');
+  if (forceRefresh) {
+    recordAuthEvent('TOKEN_REFRESH_STARTED', { method: req.method, path: req.path });
+  }
   const resolved = await resolveAuthenticatedSession(req);
-  if (!resolved) {
-    return res.json({ authenticated: false });
+  if (!resolved || !resolved.ok) {
+    const reason = resolved?.reason || 'MISSING_TOKEN';
+    if (forceRefresh) {
+      recordAuthEvent('TOKEN_REFRESH_FAILED', {
+        method: req.method,
+        path: req.path,
+        reason,
+        status: 200,
+      });
+    }
+    return res.json({ authenticated: false, reason });
   }
 
   let activeToken = resolved.token;
   let expiresAt = resolved.session?.exp || null;
+  let renewedFlag = false;
   if (forceRefresh || resolved.session?.shouldRefresh) {
+    if (!forceRefresh) {
+      recordAuthEvent('TOKEN_REFRESH_STARTED', {
+        method: req.method,
+        path: req.path,
+        username: resolved.user.username,
+      });
+    }
     const renewed = await withDbTransaction((db) => {
       const targetUser = db.users.find((u) => u.username === resolved.user.username && u.active);
       if (!targetUser) return null;
       return createSessionRecord(db, targetUser.username);
     });
     if (renewed) {
+      renewedFlag = true;
       activeToken = renewed;
-      const verified = await withDbRead((db) => findSessionUser(db, renewed));
-      expiresAt = verified?.session?.exp || expiresAt;
+      const verified = await withDbRead((db) => inspectSessionToken(db, renewed));
+      expiresAt = verified?.ok ? verified.session?.exp : expiresAt;
+      recordAuthEvent('TOKEN_REFRESH_SUCCESS', {
+        method: req.method,
+        path: req.path,
+        username: resolved.user.username,
+        role: normalizeUserRole(resolved.user.role),
+        renewed: true,
+      });
     }
   }
 
@@ -218,6 +288,7 @@ async function handleSessionOrRefresh(req, res, forceRefresh = false) {
     role: normalizeUserRole(resolved.user.role),
     posToken: activeToken,
     expiresAt,
+    renewed: renewedFlag,
     storeSettings: resolved.storeSettings,
   });
 }

@@ -12,7 +12,47 @@ import { printerService } from './printer.js';
 
 const POS_TAB_STORAGE_KEY = 'sellal_active_tab';
 const POS_TOKEN_STORAGE_KEY = 'sellal_pos_token';
+const POS_AUTH_DEBUG_STORAGE_KEY = 'sellal_auth_debug';
+const POS_SW_RELOAD_GUARD_KEY = 'sellal_sw_reloaded_at';
 const VALID_TABS = new Set(['kasir', 'produk', 'laporan', 'pengaturan']);
+const CLIENT_AUTH_LOG_MAX = 50;
+
+function isClientAuthDebugEnabled() {
+  if (window.__POS_AUTH_DEBUG__ === true) return true;
+  try {
+    if (window.localStorage?.getItem(POS_AUTH_DEBUG_STORAGE_KEY) === '1') return true;
+  } catch {
+    // Ignore storage restriction
+  }
+  try {
+    return new URLSearchParams(window.location.search).get('authDebug') === '1';
+  } catch {
+    return false;
+  }
+}
+
+function recordClientAuthEvent(event, meta = {}) {
+  const safe = {
+    ts: new Date().toISOString(),
+    event: String(event || 'UNKNOWN'),
+  };
+  for (const key of ['endpoint', 'method', 'status', 'reason', 'role', 'username', 'authStatus']) {
+    if (meta[key] !== undefined && meta[key] !== null && meta[key] !== '') {
+      safe[key] = meta[key];
+    }
+  }
+  if (!Array.isArray(window.__POS_AUTH_LOG__)) {
+    window.__POS_AUTH_LOG__ = [];
+  }
+  window.__POS_AUTH_LOG__.push(safe);
+  if (window.__POS_AUTH_LOG__.length > CLIENT_AUTH_LOG_MAX) {
+    window.__POS_AUTH_LOG__.splice(0, window.__POS_AUTH_LOG__.length - CLIENT_AUTH_LOG_MAX);
+  }
+  if (isClientAuthDebugEnabled()) {
+    console.info('[POS_AUTH_CLIENT]', safe);
+  }
+  return safe;
+}
 
 function getSavedPosToken() {
   try {
@@ -124,7 +164,8 @@ const state = {
 };
 
 function isAdminUser(user = state.posUser) {
-  return String(user?.role || '').trim().toLowerCase() === 'admin';
+  const clean = String(user?.role || '').trim().toLowerCase();
+  return clean === 'admin' || clean === 'administrator';
 }
 
 const el = (id) => document.getElementById(id);
@@ -153,9 +194,13 @@ let lastSessionNoticeAt = 0;
 async function refreshActiveSession({ force = false } = {}) {
   if (activeSessionRefreshPromise) return activeSessionRefreshPromise;
   activeSessionRefreshPromise = (async () => {
+    const endpoint = force ? '/api/refresh' : '/api/session';
+    const savedToken = state.posToken || getSavedPosToken();
+    recordClientAuthEvent(force ? 'TOKEN_REFRESH_STARTED' : 'SESSION_VALIDATION_STARTED', {
+      endpoint,
+      authStatus: state.authStatus,
+    });
     try {
-      const savedToken = state.posToken || getSavedPosToken();
-      const endpoint = force ? '/api/refresh' : '/api/session';
       const res = await fetch(endpoint, {
         method: force ? 'POST' : 'GET',
         credentials: 'same-origin',
@@ -166,10 +211,23 @@ async function refreshActiveSession({ force = false } = {}) {
         },
       });
       if (res.status === 401) {
-        clearSavedPosToken();
-        return { status: 'unauthenticated' };
+        const latestToken = state.posToken || getSavedPosToken();
+        if (!latestToken || latestToken === savedToken) {
+          clearSavedPosToken();
+        }
+        recordClientAuthEvent(force ? 'TOKEN_REFRESH_FAILED' : 'SESSION_VALIDATION_FAILED', {
+          endpoint,
+          status: 401,
+          reason: 'HTTP_401',
+        });
+        return { status: 'unauthenticated', reason: 'HTTP_401' };
       }
       if (!res.ok) {
+        recordClientAuthEvent(force ? 'TOKEN_REFRESH_FAILED' : 'SESSION_VALIDATION_FAILED', {
+          endpoint,
+          status: res.status,
+          reason: `HTTP_${res.status}`,
+        });
         return {
           status: 'error',
           httpStatus: res.status,
@@ -187,11 +245,30 @@ async function refreshActiveSession({ force = false } = {}) {
         state.posToken = data.posToken || savedToken || null;
         if (state.posToken) savePosToken(state.posToken);
         if (data.storeSettings) state.storeSettings = data.storeSettings;
+        recordClientAuthEvent(force ? 'TOKEN_REFRESH_SUCCESS' : 'SESSION_VALIDATION_SUCCESS', {
+          endpoint,
+          status: 200,
+          username: data.username,
+          role: canonicalRole,
+        });
         return { status: 'authenticated', data: { ...data, role: canonicalRole } };
       }
-      clearSavedPosToken();
-      return { status: 'unauthenticated' };
+      const latestToken = state.posToken || getSavedPosToken();
+      if (!latestToken || latestToken === savedToken) {
+        clearSavedPosToken();
+      }
+      recordClientAuthEvent(force ? 'TOKEN_REFRESH_FAILED' : 'SESSION_VALIDATION_FAILED', {
+        endpoint,
+        status: 200,
+        reason: data?.reason || 'UNAUTHENTICATED',
+      });
+      return { status: 'unauthenticated', reason: data?.reason || 'UNAUTHENTICATED' };
     } catch {
+      recordClientAuthEvent(force ? 'TOKEN_REFRESH_FAILED' : 'SESSION_VALIDATION_FAILED', {
+        endpoint,
+        status: 0,
+        reason: 'NETWORK_ERROR',
+      });
       return {
         status: 'error',
         httpStatus: 0,
@@ -246,6 +323,13 @@ async function apiFetch(url, options = {}, hasRetriedAuth = false) {
 
     let authRedirected = false;
     if (res.status === 401 && !isAuthRoute) {
+      recordClientAuthEvent('API_UNAUTHORIZED', {
+        endpoint: url,
+        method: options.method || 'GET',
+        status: 401,
+        reason: data?.reason || 'UNAUTHENTICATED',
+        authStatus: state.authStatus,
+      });
       if (state.authStatus === 'authenticated' && !hasRetriedAuth) {
         const refreshed = await refreshActiveSession({ force: true });
         if (refreshed.status === 'authenticated') {
@@ -260,6 +344,11 @@ async function apiFetch(url, options = {}, hasRetriedAuth = false) {
       }
       authRedirected = true;
       if (state.posUser || state.authStatus === 'authenticated') {
+        recordClientAuthEvent('AUTO_LOGOUT_TRIGGERED', {
+          endpoint: url,
+          status: 401,
+          reason: data?.reason || 'SESSION_INVALID',
+        });
         resetToLoginScreen({ sessionExpiredNotice: true });
       }
     }
@@ -733,6 +822,10 @@ async function restoreSession(skipBrandingReload = false) {
       sessionResult = await refreshActiveSession();
     }
     if (sessionResult.status === 'authenticated') {
+      recordClientAuthEvent('SESSION_RESTORED', {
+        username: sessionResult.data?.username,
+        role: sessionResult.data?.role,
+      });
       const savedTab = getSavedActiveTab();
       await enterAuthenticatedApp(sessionResult.data, savedTab);
       return true;
@@ -781,6 +874,10 @@ async function handlePosLogin(e) {
         password,
         'cf-turnstile-response': turnstileToken,
       }),
+    });
+    recordClientAuthEvent('LOGIN_SUCCESS', {
+      username: data.username,
+      role: data.role,
     });
     el('loginUsername').value = '';
     el('loginPassword').value = '';
@@ -2402,12 +2499,23 @@ async function downloadLaporanPdf() {
 
     let res = await fetchPdf(state.posToken || getSavedPosToken());
     if (res.status === 401 && state.authStatus === 'authenticated') {
+      recordClientAuthEvent('API_UNAUTHORIZED', {
+        endpoint: '/api/laporan/pdf',
+        method: 'GET',
+        status: 401,
+        authStatus: state.authStatus,
+      });
       const refreshed = await refreshActiveSession({ force: true });
       if (refreshed.status === 'authenticated') {
         res = await fetchPdf(state.posToken || getSavedPosToken());
       } else if (refreshed.status === 'error') {
         throw new Error(refreshed.message || 'Gagal memverifikasi sesi karena gangguan server.');
       } else {
+        recordClientAuthEvent('AUTO_LOGOUT_TRIGGERED', {
+          endpoint: '/api/laporan/pdf',
+          status: 401,
+          reason: refreshed.reason || 'SESSION_INVALID',
+        });
         resetToLoginScreen({ sessionExpiredNotice: true });
         const err = new Error('Sesi berakhir.');
         err.authRedirected = true;
@@ -3216,7 +3324,10 @@ async function boot() {
   window.addEventListener('storage', (e) => {
     if (e.key !== POS_TOKEN_STORAGE_KEY) return;
     if (!e.newValue) {
-      if (state.authStatus === 'authenticated') {
+      if (state.authStatus === 'authenticated' && !getSavedPosToken()) {
+        recordClientAuthEvent('AUTO_LOGOUT_TRIGGERED', {
+          reason: 'MULTI_TAB_LOGOUT',
+        });
         resetToLoginScreen({ skipBrandingReload: false });
       }
     } else if (e.newValue !== state.posToken) {
@@ -3360,15 +3471,33 @@ async function checkForPwaUpdate() {
   }
 }
 
+function shouldAllowSafeSwReload() {
+  if (state.isCheckingOut || state.activeQrisIntent) return false;
+  try {
+    const last = Number(window.sessionStorage?.getItem(POS_SW_RELOAD_GUARD_KEY) || 0);
+    if (Date.now() - last < 30_000) return false;
+    window.sessionStorage?.setItem(POS_SW_RELOAD_GUARD_KEY, String(Date.now()));
+  } catch {
+    return false;
+  }
+  return true;
+}
+
 function registerServiceWorker() {
   if (!('serviceWorker' in navigator)) return;
 
   let refreshing = false;
   navigator.serviceWorker.addEventListener('controllerchange', () => {
-    // Hanya reload jika pengguna secara eksplisit menekan tombol Perbarui, jangan pernah ganggu sesi aktif
-    if (!state.manualSwUpdateRequested || refreshing || state.isCheckingOut) return;
-    refreshing = true;
-    window.location.reload();
+    if (refreshing || state.isCheckingOut || state.activeQrisIntent) return;
+    if (state.manualSwUpdateRequested) {
+      refreshing = true;
+      window.location.reload();
+      return;
+    }
+    if (state.authStatus !== 'authenticated' && shouldAllowSafeSwReload()) {
+      refreshing = true;
+      window.location.reload();
+    }
   });
 
   navigator.serviceWorker
@@ -3378,7 +3507,11 @@ function registerServiceWorker() {
 
       if (registration.waiting) {
         state.waitingSw = registration.waiting;
-        el('pwaUpdateBanner')?.classList.remove('hidden');
+        if (!state.isCheckingOut && !state.activeQrisIntent) {
+          registration.waiting.postMessage({ type: 'SKIP_WAITING' });
+        } else {
+          el('pwaUpdateBanner')?.classList.remove('hidden');
+        }
       }
 
       registration.addEventListener('updatefound', () => {
@@ -3387,7 +3520,11 @@ function registerServiceWorker() {
         installing.addEventListener('statechange', () => {
           if (installing.state === 'installed' && navigator.serviceWorker.controller) {
             state.waitingSw = installing;
-            el('pwaUpdateBanner')?.classList.remove('hidden');
+            if (state.authStatus !== 'authenticated' && !state.isCheckingOut) {
+              installing.postMessage({ type: 'SKIP_WAITING' });
+            } else {
+              el('pwaUpdateBanner')?.classList.remove('hidden');
+            }
           }
         });
       });
