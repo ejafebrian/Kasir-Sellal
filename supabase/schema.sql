@@ -111,7 +111,7 @@ create table if not exists public.transactions (
   total integer not null check (total >= 0),
   bayar integer not null check (bayar >= 0),
   kembalian integer not null default 0 check (kembalian >= 0),
-  metode text not null check (metode in ('Tunai', 'QRIS', 'Transfer', 'Debit')),
+  metode text not null check (metode in ('Tunai', 'QRIS')),
   payment_proof jsonb,
   total_item integer not null check (total_item > 0),
   date_key date not null,
