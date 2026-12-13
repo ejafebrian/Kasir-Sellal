@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'pos-system-shell-v8';
+const CACHE_VERSION = 'pos-system-shell-v9';
 const PRECACHE_ASSETS = [
   '/',
   '/offline.html',
@@ -24,6 +24,7 @@ const STATIC_CACHEABLE_EXACT = new Set([
 ]);
 
 self.addEventListener('install', (event) => {
+  self.skipWaiting();
   event.waitUntil(
     caches
       .open(CACHE_VERSION)

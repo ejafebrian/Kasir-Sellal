@@ -11,7 +11,33 @@ import { renderReceiptElement, DEFAULT_SELLAL_LOGO_SVG } from './receipt.js';
 import { printerService } from './printer.js';
 
 const POS_TAB_STORAGE_KEY = 'sellal_active_tab';
+const POS_TOKEN_STORAGE_KEY = 'sellal_pos_token';
 const VALID_TABS = new Set(['kasir', 'produk', 'laporan', 'pengaturan']);
+
+function getSavedPosToken() {
+  try {
+    return window.localStorage?.getItem(POS_TOKEN_STORAGE_KEY) || null;
+  } catch {
+    return null;
+  }
+}
+
+function savePosToken(token) {
+  if (!token) return;
+  try {
+    window.localStorage?.setItem(POS_TOKEN_STORAGE_KEY, token);
+  } catch {
+    // Ignore storage restriction
+  }
+}
+
+function clearSavedPosToken() {
+  try {
+    window.localStorage?.removeItem(POS_TOKEN_STORAGE_KEY);
+  } catch {
+    // Ignore storage restriction
+  }
+}
 
 function getSavedActiveTab() {
   try {
@@ -42,7 +68,7 @@ function clearSavedActiveTab() {
 const state = {
   activeTab: 'kasir',
   posUser: null,
-  posToken: null,
+  posToken: getSavedPosToken(),
   turnstileEnabled: false,
   turnstileSiteKey: '',
   turnstileWidgetId: null,
@@ -104,9 +130,13 @@ async function refreshActiveSession() {
   if (activeSessionRefreshPromise) return activeSessionRefreshPromise;
   activeSessionRefreshPromise = (async () => {
     try {
+      const savedToken = state.posToken || getSavedPosToken();
       const res = await fetch('/api/session', {
         credentials: 'same-origin',
-        headers: { 'X-Requested-With': 'XMLHttpRequest' },
+        headers: {
+          'X-Requested-With': 'XMLHttpRequest',
+          ...(savedToken ? { 'X-POS-Token': savedToken } : {}),
+        },
       });
       if (!res.ok) return null;
       const data = await res.json();
@@ -116,10 +146,12 @@ async function refreshActiveSession() {
           displayName: data.displayName,
           role: data.role,
         };
-        state.posToken = data.posToken || null;
+        state.posToken = data.posToken || savedToken || null;
+        if (state.posToken) savePosToken(state.posToken);
         if (data.storeSettings) state.storeSettings = data.storeSettings;
         return data;
       }
+      clearSavedPosToken();
       return null;
     } catch {
       return null;
@@ -131,10 +163,11 @@ async function refreshActiveSession() {
 }
 
 async function apiFetch(url, options = {}, hasRetriedAuth = false) {
+  const activeToken = state.posToken || getSavedPosToken();
   const headers = {
     'X-Requested-With': 'XMLHttpRequest',
     ...(options.body ? { 'Content-Type': 'application/json' } : {}),
-    ...(state.posToken ? { 'X-POS-Token': state.posToken } : {}),
+    ...(activeToken ? { 'X-POS-Token': activeToken } : {}),
     ...(options.headers || {}),
   };
   const res = await fetch(url, {
@@ -155,11 +188,14 @@ async function apiFetch(url, options = {}, hasRetriedAuth = false) {
       url.startsWith('/api/setup-admin') ||
       url.startsWith('/api/session') ||
       url.startsWith('/api/logout');
-    if (res.status === 401 && state.posUser && !isAuthRoute && !hasRetriedAuth) {
-      const refreshed = await refreshActiveSession();
-      if (refreshed?.authenticated) {
-        return apiFetch(url, options, true);
+    if (res.status === 401 && state.posUser && !isAuthRoute) {
+      if (!hasRetriedAuth) {
+        const refreshed = await refreshActiveSession();
+        if (refreshed?.authenticated) {
+          return apiFetch(url, options, true);
+        }
       }
+      resetToLoginScreen();
     }
     const err = new Error(sanitizeHttpErrorMessage(res.status, text, data));
     err.status = res.status;
@@ -452,6 +488,7 @@ function resetToLoginScreen({ skipBrandingReload = false } = {}) {
   state.products = [];
   state.laporan = null;
   state.stockLogs = [];
+  clearSavedPosToken();
   clearSavedActiveTab();
 
   if (el('loginUsername')) el('loginUsername').value = '';
@@ -482,7 +519,8 @@ async function enterAuthenticatedApp(data, preferredTab = 'kasir') {
     displayName: data.displayName,
     role: data.role,
   };
-  state.posToken = data.posToken || null;
+  state.posToken = data.posToken || state.posToken || getSavedPosToken();
+  if (state.posToken) savePosToken(state.posToken);
   state.storeSettings = data.storeSettings || {};
 
   el('loginPassword').value = '';
@@ -1192,7 +1230,7 @@ async function handleQrisPaidCompletion(intent, transaction) {
     el('qrisPaymentModal')?.classList.add('hidden');
     state.activeQrisIntent = null;
     await openReceiptModal(transaction, true);
-  }, 700);
+  }, 450);
 }
 
 async function openQrisCheckoutModal(cartTotals) {
@@ -1224,8 +1262,6 @@ async function openQrisCheckoutModal(cartTotals) {
 
     el('qrisModalAmount').textContent = rupiah(intent.amount);
     el('qrisModalMerchant').textContent = `${intent.merchantName || 'MERCHANT'} • ${intent.merchantCity || 'ID'}`;
-    el('qrisModalCrcBadge').textContent = `EMVCo Dinamis (01=12) • CRC ${intent.crc || 'OK'}`;
-    el('qrisModalPayloadSnippet').textContent = intent.dynamicQris || '';
     if (res.qrDataUrl) el('qrisModalQrImg').src = res.qrDataUrl;
 
     const modeBadge = el('qrisModalModeBadge');
@@ -1236,14 +1272,15 @@ async function openQrisCheckoutModal(cartTotals) {
 
     const statusBox = el('qrisModalStatusBox');
     statusBox?.classList.remove('paid');
-    el('qrisModalStatusText').textContent = 'Menunggu notifikasi pembayaran masuk dari akun DANA...';
+    el('qrisModalStatusText').textContent = 'Menunggu notifikasi DANA masuk di HP...';
 
-    el('qrisDanaPasteText').value = `DANA Bisnis: Pembayaran QRIS sebesar ${rupiah(intent.amount)} telah diterima di akun DANA`;
+    el('qrisDanaPasteText').value = '';
     el('qrisPaymentModal').classList.remove('hidden');
 
-    // Mulai SSE real-time listener + fallback polling 2 detik
+    // Mulai SSE real-time listener + fallback polling 1.5 detik
     if (typeof EventSource !== 'undefined') {
-      const es = new EventSource(`/api/qris/stream/${encodeURIComponent(intent.id)}`, {
+      const tokenParam = state.posToken ? `?token=${encodeURIComponent(state.posToken)}` : '';
+      const es = new EventSource(`/api/qris/stream/${encodeURIComponent(intent.id)}${tokenParam}`, {
         withCredentials: true,
       });
       state.qrisEventSource = es;
@@ -1269,7 +1306,7 @@ async function openQrisCheckoutModal(cartTotals) {
       } catch {
         // Poll ulang pada siklus berikutnya
       }
-    }, 2000);
+    }, 1500);
   } catch (err) {
     showToast(err.message || 'Gagal menyiapkan QRIS dinamis.', 'error');
   } finally {
@@ -1299,6 +1336,11 @@ async function cancelActiveQrisModal() {
 async function simulateDanaNotificationForActiveIntent() {
   if (!state.activeQrisIntent) return;
   const rawText = el('qrisDanaPasteText').value.trim();
+  if (!rawText && state.storeSettings?.qrisSandboxMode === false) {
+    showToast('Tempel isi notifikasi DANA dari HP Anda pada kotak di atas.', 'warning');
+    el('qrisDanaPasteText')?.focus();
+    return;
+  }
   const btn = el('btnQrisSimulateDana');
   btn.disabled = true;
   try {
@@ -2179,14 +2221,24 @@ async function downloadLaporanPdf() {
   setLoading(true);
 
   try {
-    const headers = {
-      'X-Requested-With': 'XMLHttpRequest',
-      ...(state.posToken ? { 'X-POS-Token': state.posToken } : {}),
-    };
-    const res = await fetch(`/api/laporan/pdf?${params.toString()}`, {
-      credentials: 'same-origin',
-      headers,
-    });
+    const fetchPdf = (tokenVal) =>
+      fetch(`/api/laporan/pdf?${params.toString()}`, {
+        credentials: 'same-origin',
+        headers: {
+          'X-Requested-With': 'XMLHttpRequest',
+          ...(tokenVal ? { 'X-POS-Token': tokenVal } : {}),
+        },
+      });
+
+    let res = await fetchPdf(state.posToken || getSavedPosToken());
+    if (res.status === 401 && state.posUser) {
+      const refreshed = await refreshActiveSession();
+      if (refreshed?.authenticated) {
+        res = await fetchPdf(state.posToken || getSavedPosToken());
+      } else {
+        resetToLoginScreen();
+      }
+    }
 
     if (!res.ok) {
       let msg = `Gagal membuat PDF (${res.status}).`;
@@ -2434,8 +2486,8 @@ async function loadDanaNotifications() {
 
 async function generateDanaWebhookToken() {
   const ok = await showConfirm({
-    title: 'Buat / Reset Token Webhook DANA?',
-    message: 'Token lama akan langsung diganti dengan token baru untuk autentikasi pembaca notifikasi Android.',
+    title: 'Buat / Reset Token Penerus Notif DANA?',
+    message: 'Token lama akan langsung diganti dengan token baru untuk autentikasi pembaca notifikasi HP Android Anda.',
     confirmText: 'Buat Token Baru',
   });
   if (!ok) return;
@@ -2448,8 +2500,12 @@ async function generateDanaWebhookToken() {
     }
     if (res?.webhookSecret) {
       el('danaWebhookTokenValue').textContent = res.webhookSecret;
+      const fullUrlEl = el('danaWebhookFullUrlValue');
+      if (fullUrlEl) {
+        fullUrlEl.textContent = `${window.location.origin}/api/qris/dana-webhook?token=${encodeURIComponent(res.webhookSecret)}`;
+      }
       el('danaWebhookTokenRevealBox')?.classList.remove('hidden');
-      showToast('Token webhook DANA baru berhasil dibuat!', 'success');
+      showToast('Token pembaca notifikasi DANA baru berhasil dibuat!', 'success');
     }
   } catch (err) {
     showToast(err.message, 'error');
@@ -2814,16 +2870,14 @@ async function boot() {
   });
   el('btnSbConvert')?.addEventListener('click', runSandboxQrisConvert);
   el('btnSbCopy')?.addEventListener('click', () => copyTextToClipboard(state.lastSandboxDynamicQris, 'Payload QRIS Dinamis disalin!'));
-  el('btnCopyDanaWebhookUrl')?.addEventListener('click', () => copyTextToClipboard(el('danaWebhookUrlInput')?.value, 'URL Webhook DANA disalin!'));
+  el('btnCopyDanaWebhookUrl')?.addEventListener('click', () => copyTextToClipboard(el('danaWebhookUrlInput')?.value, 'URL penerima notif DANA disalin!'));
   el('btnGenerateDanaWebhookToken')?.addEventListener('click', generateDanaWebhookToken);
-  el('btnCopyDanaToken')?.addEventListener('click', () => copyTextToClipboard(el('danaWebhookTokenValue')?.textContent, 'Token Webhook DANA disalin!'));
+  el('btnCopyDanaToken')?.addEventListener('click', () => copyTextToClipboard(el('danaWebhookTokenValue')?.textContent, 'Token disalin!'));
+  el('btnCopyDanaFullUrl')?.addEventListener('click', () => copyTextToClipboard(el('danaWebhookFullUrlValue')?.textContent, 'URL lengkap + token disalin!'));
   el('btnRefreshDanaLog')?.addEventListener('click', loadDanaNotifications);
 
   // QRIS Checkout Modal Controls
   el('btnQrisCancel')?.addEventListener('click', cancelActiveQrisModal);
-  el('btnQrisCopyPayload')?.addEventListener('click', () =>
-    copyTextToClipboard(state.activeQrisIntent?.dynamicQris || '', 'Kode QRIS Dinamis disalin!')
-  );
   el('btnQrisSimulateDana')?.addEventListener('click', simulateDanaNotificationForActiveIntent);
   el('btnQrisManualConfirm')?.addEventListener('click', confirmManualQrisPayment);
   el('setLogoFile').addEventListener('change', async (e) => {

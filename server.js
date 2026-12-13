@@ -40,6 +40,7 @@ app.set('trust proxy', 1);
 const PORT = process.env.PORT || 3000;
 
 app.use(express.json({ limit: '1mb' }));
+app.use(express.urlencoded({ extended: true, limit: '1mb' }));
 app.use((req, res, next) => {
   if (req.body === undefined) req.body = {};
   next();
@@ -74,14 +75,21 @@ function isValidCsrfRequest(req) {
 
 async function resolveAuthenticatedSession(req) {
   const headerToken = typeof req.headers['x-pos-token'] === 'string' ? req.headers['x-pos-token'].trim() : '';
+  const queryToken =
+    req.method === 'GET' &&
+    req.path.startsWith('/api/qris/stream/') &&
+    typeof req.query?.token === 'string'
+      ? req.query.token.trim()
+      : '';
+  const effectiveHeaderToken = headerToken || queryToken;
   const cookieToken = parseCookies(req.headers.cookie).pos_session || '';
 
   return withDbRead((db) => {
-    const headerMatch = headerToken ? findSessionUser(db, headerToken) : null;
+    const headerMatch = effectiveHeaderToken ? findSessionUser(db, effectiveHeaderToken) : null;
     if (headerMatch) {
       return {
         user: headerMatch.user,
-        token: headerToken,
+        token: effectiveHeaderToken,
         authenticatedViaCookie: false,
         storeSettings: sanitizePublicStoreSettings(db.storeSettings),
       };

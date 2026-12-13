@@ -1624,31 +1624,36 @@
               </div>
 
               <div class="subcard">
-                <h4 style="margin: 0 0 6px;">G. Pembaca Notifikasi Akun DANA (Auto-Lunas QRIS)</h4>
+                <h4 style="margin: 0 0 6px;">G. Pembaca Notifikasi HP DANA (Tanpa API DANA)</h4>
+                <p style="margin: 0 0 6px; font-size: 12.5px; color: var(--muted);">
+                  Tidak menggunakan API DANA. Pembayaran QRIS dinyatakan lunas otomatis saat notifikasi uang masuk dari aplikasi DANA muncul di bagian atas HP Android dan diteruskan ke endpoint ini.
+                </p>
                 <p id="danaWebhookStatusText" style="margin: 0 0 8px; font-size: 12.5px; color: #374151;"></p>
-                <label>Endpoint Webhook Pembaca Notifikasi DANA</label>
+                <label>Endpoint Penerima Notifikasi HP DANA</label>
                 <div class="flex flex-wrap">
                   <input id="danaWebhookUrlInput" readonly>
                   <button id="btnCopyDanaWebhookUrl" type="button" class="btn-outline btn-sm" style="flex: 0 0 auto;">Salin URL</button>
                 </div>
                 <div class="flex flex-wrap" style="margin-top: 8px;">
-                  <button id="btnGenerateDanaWebhookToken" type="button" class="btn-red btn-sm">Buat / Reset Token Webhook DANA</button>
-                  <button id="btnRefreshDanaLog" type="button" class="btn-yellow btn-sm">Refresh Log DANA</button>
+                  <button id="btnGenerateDanaWebhookToken" type="button" class="btn-red btn-sm">Buat / Reset Token Penerus Notif</button>
+                  <button id="btnRefreshDanaLog" type="button" class="btn-yellow btn-sm">Refresh Log Notif</button>
                 </div>
                 <div id="danaWebhookTokenRevealBox" class="alert-banner hidden" style="margin-top: 8px;">
                   <div style="width: 100%;">
-                    <b>🔑 Token Webhook Baru (simpan sekarang, hanya tampil sekali):</b>
+                    <b>🔑 Token Baru (simpan sekarang, hanya tampil sekali):</b>
                     <div id="danaWebhookTokenValue" class="mono-box" style="margin-top: 6px;"></div>
-                    <button id="btnCopyDanaToken" type="button" class="btn-yellow btn-sm" style="margin-top: 6px;">Salin Token Webhook</button>
+                    <button id="btnCopyDanaToken" type="button" class="btn-yellow btn-sm" style="margin-top: 6px;">Salin Token</button>
+                    <label style="margin-top: 8px;">URL Lengkap + Token (untuk MacroDroid / HTTP Shortcuts):</label>
+                    <div id="danaWebhookFullUrlValue" class="mono-box" style="margin-top: 4px;"></div>
+                    <button id="btnCopyDanaFullUrl" type="button" class="btn-green btn-sm" style="margin-top: 6px;">Salin URL Lengkap</button>
                   </div>
                 </div>
                 <details style="margin-top: 10px; font-size: 12px; color: #374151;">
-                  <summary style="cursor: pointer; font-weight: 700;">📱 Format JSON Android Notification Listener (MacroDroid / Tasker)</summary>
+                  <summary style="cursor: pointer; font-weight: 700;">📱 Cara Hubungkan Notifikasi Bar Atas HP Android (MacroDroid / Tasker)</summary>
                   <div class="mono-box" style="margin-top: 6px;">
-                    POST ke URL di atas dengan Header:<br>
-                    <b>X-Webhook-Secret</b>: &lt;TOKEN_WEBHOOK_ANDA&gt;<br>
-                    <b>Content-Type</b>: application/json<br><br>
-                    Body JSON:<br>
+                    1. Trigger MacroDroid: <b>Notifikasi Diterima</b> dari aplikasi <b>DANA / DANA Bisnis</b>.<br>
+                    2. Action: <b>HTTP Request (POST)</b> ke URL Lengkap + Token di atas (atau pakai Header <b>X-Webhook-Secret</b>).<br>
+                    3. Content-Type: <b>application/json</b>, Body JSON:<br>
                     {"packageName":"{notif_app_package}","appName":"DANA","title":"{notif_title}","text":"{notif_text}"}
                   </div>
                 </details>
@@ -1900,7 +1905,7 @@
     </div>
   </div>
 
-  <!-- QRIS DINAMIS & LISTENER NOTIFIKASI DANA MODAL -->
+  <!-- QRIS DINAMIS & LISTENER NOTIFIKASI HP DANA MODAL (TANPA API DANA) -->
   <div id="qrisPaymentModal" class="modal-overlay hidden">
     <div class="modal-card">
       <div class="row" style="margin-top: 0;">
@@ -1917,26 +1922,24 @@
 
       <div id="qrisModalStatusBox" class="qris-status-pill" style="margin-top: 8px;">
         <span class="qris-pulse-dot"></span>
-        <span id="qrisModalStatusText">Menunggu notifikasi pembayaran masuk dari akun DANA...</span>
+        <span id="qrisModalStatusText">Menunggu notifikasi DANA masuk di HP...</span>
       </div>
 
       <div class="qris-qr-frame">
         <img id="qrisModalQrImg" alt="QR Code QRIS Dinamis">
         <b id="qrisModalMerchant" style="font-size: 13px;">MERCHANT</b>
-        <span id="qrisModalCrcBadge" class="status-chip chip-green">EMVCo Dinamis • CRC Valid</span>
-        <div id="qrisModalPayloadSnippet" class="mono-box"></div>
-        <button id="btnQrisCopyPayload" type="button" class="btn-outline btn-sm">Salin Kode EMVCo Dinamis</button>
+        <small style="color: var(--muted); font-size: 12px;">Pindai QRIS di atas — nominal tagihan terisi otomatis.</small>
       </div>
 
       <div class="subcard" style="margin-top: 10px;">
-        <b style="font-size: 12.5px;">📲 Pembaca Notifikasi DANA / Sandbox Simulasi</b>
+        <b style="font-size: 12.5px;">📲 Pembaca Notifikasi DANA HP (Tanpa API DANA)</b>
         <p style="margin: 4px 0 6px; font-size: 12px; color: var(--muted);">
-          Saat notifikasi masuk dari aplikasi DANA terbaca webhook atau ditempel di sini dengan nominal sesuai, struk transaksi otomatis selesai &amp; dicetak.
+          Saat notifikasi DANA masuk muncul di atas HP Android (otomatis via penerus notifikasi atau ditempel di bawah) dengan nominal yang sama, pembayaran otomatis selesai dan langsung lanjut ke cetak struk.
         </p>
-        <textarea id="qrisDanaPasteText" rows="2" placeholder="Contoh: DANA Bisnis: Pembayaran QRIS sebesar Rp 25.000 telah diterima di akun DANA"></textarea>
+        <textarea id="qrisDanaPasteText" rows="2" placeholder="Tempel teks notifikasi DANA dari HP, misal: Kamu menerima Rp 25.000 via QRIS"></textarea>
         <div class="flex flex-wrap" style="margin-top: 8px;">
-          <button id="btnQrisSimulateDana" type="button" class="btn-green">Simulasi / Baca Notifikasi DANA</button>
-          <button id="btnQrisManualConfirm" type="button" class="btn-yellow">Konfirmasi Lunas Manual</button>
+          <button id="btnQrisSimulateDana" type="button" class="btn-green">Baca Notifikasi DANA</button>
+          <button id="btnQrisManualConfirm" type="button" class="btn-yellow">Lunas Manual &amp; Cetak Struk</button>
         </div>
       </div>
     </div>
