@@ -953,6 +953,87 @@
       to { opacity: 1; }
     }
 
+    @keyframes qrisPulse {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.45; transform: scale(0.9); }
+    }
+
+    .qris-qr-frame {
+      background: #fff;
+      border: 2px solid #FDE68A;
+      border-radius: 16px;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      margin: 10px 0;
+    }
+
+    .qris-qr-frame img {
+      width: 220px;
+      height: 220px;
+      max-width: 100%;
+      image-rendering: pixelated;
+      border-radius: 8px;
+    }
+
+    .mono-box {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 11.5px;
+      background: #F9FAFB;
+      border: 1px solid #E5E7EB;
+      border-radius: 10px;
+      padding: 8px 10px;
+      word-break: break-all;
+      color: #1F2937;
+      width: 100%;
+    }
+
+    .qris-status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 12px;
+      border-radius: 10px;
+      font-size: 13px;
+      font-weight: 700;
+      width: 100%;
+      background: #EFF6FF;
+      border: 1px solid #93C5FD;
+      color: #1E40AF;
+    }
+
+    .qris-status-pill.paid {
+      background: #DCFCE7;
+      border-color: #4ADE80;
+      color: #166534;
+    }
+
+    .qris-pulse-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 999px;
+      background: #2563EB;
+      flex-shrink: 0;
+      animation: qrisPulse 1.3s infinite ease-in-out;
+    }
+
+    .qris-status-pill.paid .qris-pulse-dot {
+      background: #16A34A;
+      animation: none;
+    }
+
+    .dana-notif-item {
+      padding: 8px 10px;
+      border-radius: 10px;
+      border: 1px solid #E5E7EB;
+      background: #fff;
+      font-size: 12px;
+      margin-top: 6px;
+    }
+
     /* Thermal Receipt Styles */
     .receipt-preview-stage {
       background: #F3F4F6;
@@ -1182,9 +1263,25 @@
           <input id="loginPassword" type="password" autocomplete="current-password" placeholder="Masukkan password" required>
           <button id="btnTogglePass" type="button" class="btn-outline btn-sm" style="width: auto;">Lihat</button>
         </div>
-        <div id="loginTurnstileContainer" class="hidden" style="margin-top: 14px; display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 65px; gap: 6px;"></div>
         <button id="btnLoginSubmit" type="submit" class="btn-red" style="margin-top: 12px;">Masuk Kasir</button>
       </form>
+
+      <form id="adminSetupForm" class="hidden" style="text-align: left;">
+        <div class="alert-banner info" style="margin-bottom: 10px;">
+          <span>👑 Belum ada akun Admin. Buat akun Admin pertama untuk mengaktifkan sistem kasir.</span>
+        </div>
+        <label for="setupUsername">Username Admin *</label>
+        <input id="setupUsername" maxlength="40" autocomplete="username" placeholder="Contoh: admin" required>
+        <label for="setupDisplayName">Nama Lengkap *</label>
+        <input id="setupDisplayName" maxlength="80" placeholder="Contoh: Pemilik Warung" required>
+        <label for="setupPassword">Password (min 6 karakter) *</label>
+        <input id="setupPassword" type="password" minlength="6" autocomplete="new-password" placeholder="Minimal 6 karakter" required>
+        <label for="setupConfirmPassword">Ulangi Password *</label>
+        <input id="setupConfirmPassword" type="password" minlength="6" autocomplete="new-password" placeholder="Ketik ulang password" required>
+        <button id="btnAdminSetupSubmit" type="submit" class="btn-red" style="margin-top: 12px;">Buat Akun Admin &amp; Masuk</button>
+      </form>
+
+      <div id="loginTurnstileContainer" class="hidden" style="margin-top: 14px; display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 65px; gap: 6px;"></div>
 
       <div id="loginInstallBanner" class="pwa-install-card hidden">
         <div style="min-width: 0;">
@@ -1482,6 +1579,81 @@
                   <button id="btnSettingsCheckUpdate" type="button" class="btn-outline">🔄 Cek Pembaruan Aplikasi</button>
                 </div>
               </div>
+
+              <div class="subcard">
+                <h4 style="margin: 0 0 6px;">F. QRIS Statis Toko &amp; Sandbox EMVCo Dinamis</h4>
+                <p style="margin: 0 0 8px; font-size: 12.5px; color: var(--muted);">
+                  Tempel string QRIS statis (EMVCo) toko Anda agar setiap transaksi QRIS di kasir otomatis dikonversi menjadi QRIS dinamis sesuai nominal tagihan + CRC-16 valid.
+                </p>
+                <label for="setStaticQrisCode">Kode QRIS Statis Toko (EMVCo)</label>
+                <textarea id="setStaticQrisCode" rows="3" placeholder="00020101021126...6304XXXX (kosongkan jika hanya memakai mode Sandbox)"></textarea>
+                <label class="checkbox-row">
+                  <input id="setQrisSandboxMode" type="checkbox" checked>
+                  <span>Aktifkan Mode Sandbox &amp; Simulasi Pembayaran QRIS DANA</span>
+                </label>
+                <div class="flex flex-wrap" style="margin-top: 10px;">
+                  <button id="btnSaveQrisSettings" type="button" class="btn-red btn-sm">Simpan Kode QRIS Toko</button>
+                  <button id="btnSbLoadSample" type="button" class="btn-yellow btn-sm">Muat Contoh EMVCo</button>
+                </div>
+
+                <div style="margin-top: 14px; padding-top: 12px; border-top: 1px dashed #FDE68A;">
+                  <b style="font-size: 13px;">🧪 Sandbox Konverter QRIS Statis → Dinamis (EMVCo TLV)</b>
+                  <label for="sbStaticQris">String QRIS Statis Uji (Tag 01=11)</label>
+                  <textarea id="sbStaticQris" rows="2" placeholder="Tempel string QRIS statis EMVCo untuk diuji atau klik Muat Contoh EMVCo..."></textarea>
+                  <div class="flex flex-wrap" style="margin-top: 8px;">
+                    <input id="sbAmount" type="number" min="1" step="100" value="25000" placeholder="Nominal (Rp)" style="max-width: 170px;">
+                    <button id="btnSbConvert" type="button" class="btn-green btn-sm">Generate QRIS Dinamis</button>
+                    <button id="btnSbUseStore" type="button" class="btn-outline btn-sm">Pakai QRIS Toko</button>
+                  </div>
+                  <div id="sbResultBox" class="hidden" style="margin-top: 10px;">
+                    <div class="qris-qr-frame">
+                      <img id="sbQrImg" alt="Preview QRIS Dinamis Sandbox">
+                      <div style="font-size: 12px; text-align: center;">
+                        <b id="sbMerchantInfo">MERCHANT</b>
+                        <div id="sbCrcBadge" class="status-chip chip-green" style="margin-top: 4px;"></div>
+                      </div>
+                    </div>
+                    <label>Hasil Payload QRIS Dinamis (Tag 01=12, Tag 54=Nominal, Tag 63=CRC-16)</label>
+                    <div id="sbDynamicPayload" class="mono-box"></div>
+                    <div class="flex" style="margin-top: 6px;">
+                      <button id="btnSbCopy" type="button" class="btn-yellow btn-sm">Salin Payload Dinamis</button>
+                    </div>
+                    <div id="sbTagTable" class="table-wrap" style="margin-top: 8px;"></div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="subcard">
+                <h4 style="margin: 0 0 6px;">G. Pembaca Notifikasi Akun DANA (Auto-Lunas QRIS)</h4>
+                <p id="danaWebhookStatusText" style="margin: 0 0 8px; font-size: 12.5px; color: #374151;"></p>
+                <label>Endpoint Webhook Pembaca Notifikasi DANA</label>
+                <div class="flex flex-wrap">
+                  <input id="danaWebhookUrlInput" readonly>
+                  <button id="btnCopyDanaWebhookUrl" type="button" class="btn-outline btn-sm" style="flex: 0 0 auto;">Salin URL</button>
+                </div>
+                <div class="flex flex-wrap" style="margin-top: 8px;">
+                  <button id="btnGenerateDanaWebhookToken" type="button" class="btn-red btn-sm">Buat / Reset Token Webhook DANA</button>
+                  <button id="btnRefreshDanaLog" type="button" class="btn-yellow btn-sm">Refresh Log DANA</button>
+                </div>
+                <div id="danaWebhookTokenRevealBox" class="alert-banner hidden" style="margin-top: 8px;">
+                  <div style="width: 100%;">
+                    <b>🔑 Token Webhook Baru (simpan sekarang, hanya tampil sekali):</b>
+                    <div id="danaWebhookTokenValue" class="mono-box" style="margin-top: 6px;"></div>
+                    <button id="btnCopyDanaToken" type="button" class="btn-yellow btn-sm" style="margin-top: 6px;">Salin Token Webhook</button>
+                  </div>
+                </div>
+                <details style="margin-top: 10px; font-size: 12px; color: #374151;">
+                  <summary style="cursor: pointer; font-weight: 700;">📱 Format JSON Android Notification Listener (MacroDroid / Tasker)</summary>
+                  <div class="mono-box" style="margin-top: 6px;">
+                    POST ke URL di atas dengan Header:<br>
+                    <b>X-Webhook-Secret</b>: &lt;TOKEN_WEBHOOK_ANDA&gt;<br>
+                    <b>Content-Type</b>: application/json<br><br>
+                    Body JSON:<br>
+                    {"packageName":"{notif_app_package}","appName":"DANA","title":"{notif_title}","text":"{notif_text}"}
+                  </div>
+                </details>
+                <div id="danaNotificationsList" style="margin-top: 10px;"></div>
+              </div>
             </div>
           </div>
         </div>
@@ -1724,6 +1896,48 @@
       <div id="txDetailContent" style="margin-top: 10px;"></div>
       <div class="flex" style="margin-top: 12px;">
         <button id="btnTxDetailReprint" type="button" class="btn-green">Cetak Ulang Struk</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- QRIS DINAMIS & LISTENER NOTIFIKASI DANA MODAL -->
+  <div id="qrisPaymentModal" class="modal-overlay hidden">
+    <div class="modal-card">
+      <div class="row" style="margin-top: 0;">
+        <h3 style="margin: 0;">Pembayaran QRIS Dinamis</h3>
+        <button id="btnQrisCancel" type="button" class="btn-gray btn-sm">Batal</button>
+      </div>
+      <div class="row" style="margin-top: 8px;">
+        <div>
+          <small style="color: var(--muted); display: block;">Total Tagihan Pesanan</small>
+          <b id="qrisModalAmount" style="font-size: 22px; color: var(--red);">Rp 0</b>
+        </div>
+        <span id="qrisModalModeBadge" class="status-chip chip-amber">QRIS Dinamis</span>
+      </div>
+
+      <div id="qrisModalStatusBox" class="qris-status-pill" style="margin-top: 8px;">
+        <span class="qris-pulse-dot"></span>
+        <span id="qrisModalStatusText">Menunggu notifikasi pembayaran masuk dari akun DANA...</span>
+      </div>
+
+      <div class="qris-qr-frame">
+        <img id="qrisModalQrImg" alt="QR Code QRIS Dinamis">
+        <b id="qrisModalMerchant" style="font-size: 13px;">MERCHANT</b>
+        <span id="qrisModalCrcBadge" class="status-chip chip-green">EMVCo Dinamis • CRC Valid</span>
+        <div id="qrisModalPayloadSnippet" class="mono-box"></div>
+        <button id="btnQrisCopyPayload" type="button" class="btn-outline btn-sm">Salin Kode EMVCo Dinamis</button>
+      </div>
+
+      <div class="subcard" style="margin-top: 10px;">
+        <b style="font-size: 12.5px;">📲 Pembaca Notifikasi DANA / Sandbox Simulasi</b>
+        <p style="margin: 4px 0 6px; font-size: 12px; color: var(--muted);">
+          Saat notifikasi masuk dari aplikasi DANA terbaca webhook atau ditempel di sini dengan nominal sesuai, struk transaksi otomatis selesai &amp; dicetak.
+        </p>
+        <textarea id="qrisDanaPasteText" rows="2" placeholder="Contoh: DANA Bisnis: Pembayaran QRIS sebesar Rp 25.000 telah diterima di akun DANA"></textarea>
+        <div class="flex flex-wrap" style="margin-top: 8px;">
+          <button id="btnQrisSimulateDana" type="button" class="btn-green">Simulasi / Baca Notifikasi DANA</button>
+          <button id="btnQrisManualConfirm" type="button" class="btn-yellow">Konfirmasi Lunas Manual</button>
+        </div>
       </div>
     </div>
   </div>

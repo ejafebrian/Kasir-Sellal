@@ -65,10 +65,17 @@ const state = {
   currentDetailTx: null,
   isCheckingOut: false,
   activeCheckoutClientTxId: null,
+  needsAdminSetup: false,
+  activeQrisIntent: null,
+  qrisEventSource: null,
+  qrisPollTimer: null,
+  qrisSettledHandled: false,
+  lastSandboxDynamicQris: '',
   deferredInstallPrompt: null,
   isPwaStandalone: false,
   swRegistration: null,
   waitingSw: null,
+  manualSwUpdateRequested: false,
 };
 
 const el = (id) => document.getElementById(id);
@@ -145,6 +152,7 @@ async function apiFetch(url, options = {}, hasRetriedAuth = false) {
   if (!res.ok) {
     const isAuthRoute =
       url.startsWith('/api/login') ||
+      url.startsWith('/api/setup-admin') ||
       url.startsWith('/api/session') ||
       url.startsWith('/api/logout');
     if (res.status === 401 && state.posUser && !isAuthRoute && !hasRetriedAuth) {
@@ -246,6 +254,8 @@ async function loadPublicStoreBranding() {
     if (pub) {
       state.turnstileEnabled = Boolean(pub.turnstileEnabled && pub.turnstileSiteKey);
       state.turnstileSiteKey = pub.turnstileSiteKey || '';
+      state.needsAdminSetup = Boolean(pub.needsAdminSetup);
+      syncLoginModeForms();
 
       if (!state.posUser) {
         const loginBrand = getSafeLoginBrand(pub.storeName, pub.slogan);
@@ -266,11 +276,16 @@ async function loadPublicStoreBranding() {
       }
     }
   } catch {
-    // Non-blocking fallback to default SVG logo
     if (!state.turnstileEnabled) {
       el('loginTurnstileContainer')?.classList.add('hidden');
     }
   }
+}
+
+function syncLoginModeForms() {
+  const showSetup = Boolean(state.needsAdminSetup);
+  el('loginForm')?.classList.toggle('hidden', showSetup);
+  el('adminSetupForm')?.classList.toggle('hidden', !showSetup);
 }
 
 // --- TURNSTILE WIDGET LIFECYCLE ---
@@ -586,6 +601,55 @@ async function handlePosLogin(e) {
   }
 }
 
+async function handleAdminSetup(e) {
+  e.preventDefault();
+  const username = el('setupUsername').value.trim();
+  const displayName = el('setupDisplayName').value.trim();
+  const password = el('setupPassword').value;
+  const confirm = el('setupConfirmPassword').value;
+
+  if (!username || !displayName || password.length < 6) {
+    showToast('Isi username, nama lengkap, dan password (minimal 6 karakter).', 'warning');
+    return;
+  }
+  if (password !== confirm) {
+    showToast('Konfirmasi password tidak cocok.', 'error');
+    return;
+  }
+
+  const hiddenInput = el('loginPage')?.querySelector('input[name="cf-turnstile-response"]');
+  const turnstileToken = state.turnstileToken || hiddenInput?.value || '';
+  if (state.turnstileEnabled && !turnstileToken) {
+    showToast('Silakan selesaikan verifikasi keamanan terlebih dahulu.', 'warning');
+    return;
+  }
+
+  const btn = el('btnAdminSetupSubmit');
+  btn.disabled = true;
+  try {
+    setLoading(true);
+    const data = await apiFetch('/api/setup-admin', {
+      method: 'POST',
+      body: JSON.stringify({
+        username,
+        displayName,
+        password,
+        'cf-turnstile-response': turnstileToken,
+      }),
+    });
+    state.needsAdminSetup = false;
+    el('adminSetupForm').reset();
+    await enterAuthenticatedApp(data, 'kasir');
+    showToast(`Akun Admin "${data.username}" berhasil dibuat & siap digunakan!`, 'success');
+  } catch (err) {
+    resetLoginTurnstile();
+    showToast(err.message, 'error');
+  } finally {
+    btn.disabled = false;
+    setLoading(false);
+  }
+}
+
 async function logoutPos() {
   const ok = await showConfirm({
     title: 'Keluar dari Sesi Kasir?',
@@ -593,6 +657,7 @@ async function logoutPos() {
     confirmText: 'Ya, Logout',
   });
   if (!ok) return;
+  stopQrisPaymentListeners();
   try {
     await apiFetch('/api/logout', { method: 'POST' });
   } catch {
@@ -634,6 +699,7 @@ function gantiTab(tab) {
   } else if (tab === 'pengaturan') {
     populateSettingsForm();
     loadUsers();
+    loadDanaNotifications();
   }
 }
 
@@ -1015,15 +1081,20 @@ async function processCheckout() {
     return;
   }
 
+  if (!state.activeCheckoutClientTxId) {
+    state.activeCheckoutClientTxId = `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+  }
+
+  if (t.metode === 'QRIS' && t.total > 0) {
+    await openQrisCheckoutModal(t);
+    return;
+  }
+
   state.isCheckingOut = true;
   const btn = el('btnCheckout');
   btn.disabled = true;
   btn.textContent = 'Menyimpan...';
   setLoading(true);
-
-  if (!state.activeCheckoutClientTxId) {
-    state.activeCheckoutClientTxId = `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
-  }
 
   try {
     const res = await apiFetch('/api/checkout', {
@@ -1050,6 +1121,225 @@ async function processCheckout() {
     state.isCheckingOut = false;
     btn.disabled = false;
     btn.textContent = 'Bayar & Cetak';
+    setLoading(false);
+  }
+}
+
+function playPaymentSuccessChime() {
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const notes = [587.33, 880, 1174.66];
+    notes.forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, ctx.currentTime + idx * 0.09);
+      gain.gain.setValueAtTime(0.001, ctx.currentTime + idx * 0.09);
+      gain.gain.exponentialRampToValueAtTime(0.16, ctx.currentTime + idx * 0.09 + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + idx * 0.09 + 0.28);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(ctx.currentTime + idx * 0.09);
+      osc.stop(ctx.currentTime + idx * 0.09 + 0.3);
+    });
+  } catch {
+    // Abaikan jika browser memblokir AudioContext
+  }
+}
+
+function stopQrisPaymentListeners() {
+  if (state.qrisEventSource) {
+    try {
+      state.qrisEventSource.close();
+    } catch {
+      // Ignore close error
+    }
+    state.qrisEventSource = null;
+  }
+  if (state.qrisPollTimer) {
+    clearInterval(state.qrisPollTimer);
+    state.qrisPollTimer = null;
+  }
+}
+
+async function handleQrisPaidCompletion(intent, transaction) {
+  if (state.qrisSettledHandled || !transaction) return;
+  state.qrisSettledHandled = true;
+  stopQrisPaymentListeners();
+
+  const statusBox = el('qrisModalStatusBox');
+  const statusText = el('qrisModalStatusText');
+  if (statusBox) statusBox.classList.add('paid');
+  if (statusText) {
+    const src =
+      intent?.danaNotification?.summaryText
+        ? `✅ Pembayaran QRIS DANA Lunas! (${intent.danaNotification.summaryText})`
+        : '✅ Pembayaran QRIS Lunas & Transaksi Tercatat!';
+    statusText.textContent = src;
+  }
+
+  playPaymentSuccessChime();
+  showToast(`Pembayaran QRIS ${rupiah(transaction.total)} LUNAS (${transaction.txNumber})!`, 'success', 5000);
+
+  resetCartFields();
+  loadProduk(state.posUser?.role === 'Admin');
+  loadLaporan();
+  loadDanaNotifications();
+
+  setTimeout(async () => {
+    el('qrisPaymentModal')?.classList.add('hidden');
+    state.activeQrisIntent = null;
+    await openReceiptModal(transaction, true);
+  }, 700);
+}
+
+async function openQrisCheckoutModal(cartTotals) {
+  stopQrisPaymentListeners();
+  state.qrisSettledHandled = false;
+  setLoading(true);
+  const btn = el('btnCheckout');
+  btn.disabled = true;
+  btn.textContent = 'Membuat QRIS...';
+
+  try {
+    const res = await apiFetch('/api/qris/intent', {
+      method: 'POST',
+      body: JSON.stringify({
+        clientTxId: state.activeCheckoutClientTxId,
+        pelanggan: el('pelanggan').value.trim() || '-',
+        diskon: cartTotals.diskon,
+        items: state.cart.map((c) => ({ id: c.id, qty: c.qty })),
+      }),
+    });
+
+    if (res.alreadyPaid && res.transaction) {
+      await handleQrisPaidCompletion(res.intent, res.transaction);
+      return;
+    }
+
+    const intent = res.intent;
+    state.activeQrisIntent = intent;
+
+    el('qrisModalAmount').textContent = rupiah(intent.amount);
+    el('qrisModalMerchant').textContent = `${intent.merchantName || 'MERCHANT'} • ${intent.merchantCity || 'ID'}`;
+    el('qrisModalCrcBadge').textContent = `EMVCo Dinamis (01=12) • CRC ${intent.crc || 'OK'}`;
+    el('qrisModalPayloadSnippet').textContent = intent.dynamicQris || '';
+    if (res.qrDataUrl) el('qrisModalQrImg').src = res.qrDataUrl;
+
+    const modeBadge = el('qrisModalModeBadge');
+    if (modeBadge) {
+      modeBadge.className = intent.isSandboxTemplate ? 'status-chip chip-amber' : 'status-chip chip-green';
+      modeBadge.textContent = intent.isSandboxTemplate ? 'Mode Sandbox QRIS' : 'QRIS Toko Live';
+    }
+
+    const statusBox = el('qrisModalStatusBox');
+    statusBox?.classList.remove('paid');
+    el('qrisModalStatusText').textContent = 'Menunggu notifikasi pembayaran masuk dari akun DANA...';
+
+    el('qrisDanaPasteText').value = `DANA Bisnis: Pembayaran QRIS sebesar ${rupiah(intent.amount)} telah diterima di akun DANA`;
+    el('qrisPaymentModal').classList.remove('hidden');
+
+    // Mulai SSE real-time listener + fallback polling 2 detik
+    if (typeof EventSource !== 'undefined') {
+      const es = new EventSource(`/api/qris/stream/${encodeURIComponent(intent.id)}`, {
+        withCredentials: true,
+      });
+      state.qrisEventSource = es;
+      es.addEventListener('paid', (ev) => {
+        try {
+          const payload = JSON.parse(ev.data || '{}');
+          if (payload?.transaction) {
+            handleQrisPaidCompletion(payload.intent, payload.transaction);
+          }
+        } catch {
+          // Abaikan parse error
+        }
+      });
+    }
+
+    state.qrisPollTimer = setInterval(async () => {
+      if (!state.activeQrisIntent || state.qrisSettledHandled) return;
+      try {
+        const poll = await apiFetch(`/api/qris/intent/${encodeURIComponent(state.activeQrisIntent.id)}`);
+        if (poll?.intent?.status === 'paid' && poll?.transaction) {
+          await handleQrisPaidCompletion(poll.intent, poll.transaction);
+        }
+      } catch {
+        // Poll ulang pada siklus berikutnya
+      }
+    }, 2000);
+  } catch (err) {
+    showToast(err.message || 'Gagal menyiapkan QRIS dinamis.', 'error');
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Bayar & Cetak';
+    setLoading(false);
+  }
+}
+
+async function cancelActiveQrisModal() {
+  const intent = state.activeQrisIntent;
+  stopQrisPaymentListeners();
+  el('qrisPaymentModal')?.classList.add('hidden');
+  state.activeQrisIntent = null;
+  if (intent?.id && !state.qrisSettledHandled) {
+    try {
+      await apiFetch('/api/qris/cancel', {
+        method: 'POST',
+        body: JSON.stringify({ intentId: intent.id }),
+      });
+    } catch {
+      // Abaikan error pembatalan non-kritis
+    }
+  }
+}
+
+async function simulateDanaNotificationForActiveIntent() {
+  if (!state.activeQrisIntent) return;
+  const rawText = el('qrisDanaPasteText').value.trim();
+  const btn = el('btnQrisSimulateDana');
+  btn.disabled = true;
+  try {
+    setLoading(true);
+    const res = await apiFetch('/api/qris/sandbox-simulate-dana', {
+      method: 'POST',
+      body: JSON.stringify({
+        intentId: state.activeQrisIntent.id,
+        rawText,
+      }),
+    });
+    if (res.matched && res.transaction) {
+      await handleQrisPaidCompletion(res.intent, res.transaction);
+    } else {
+      showToast(res.message || 'Notifikasi terbaca namun nominal tidak cocok dengan tagihan.', 'warning');
+    }
+  } catch (err) {
+    showToast(err.message, 'error');
+  } finally {
+    btn.disabled = false;
+    setLoading(false);
+  }
+}
+
+async function confirmManualQrisPayment() {
+  if (!state.activeQrisIntent) return;
+  const btn = el('btnQrisManualConfirm');
+  btn.disabled = true;
+  try {
+    setLoading(true);
+    const res = await apiFetch('/api/qris/confirm-manual', {
+      method: 'POST',
+      body: JSON.stringify({ intentId: state.activeQrisIntent.id }),
+    });
+    if (res.transaction) {
+      await handleQrisPaidCompletion(res.intent, res.transaction);
+    }
+  } catch (err) {
+    showToast(err.message, 'error');
+  } finally {
+    btn.disabled = false;
     setLoading(false);
   }
 }
@@ -1958,6 +2248,13 @@ function populateSettingsForm() {
   el('setShowPhone').checked = s.showPhone !== false;
   el('setLogoFile').value = '';
 
+  if (el('setStaticQrisCode')) el('setStaticQrisCode').value = s.staticQrisCode || '';
+  if (el('setQrisSandboxMode')) el('setQrisSandboxMode').checked = s.qrisSandboxMode !== false;
+  if (el('sbStaticQris') && !el('sbStaticQris').value.trim() && s.staticQrisCode) {
+    el('sbStaticQris').value = s.staticQrisCode;
+  }
+  syncDanaWebhookUi(s);
+
   const safeLogo = safeImageDataUrl(state.logoDataUrl);
   if (safeLogo) {
     el('setLogoPreview').src = safeLogo;
@@ -1966,15 +2263,222 @@ function populateSettingsForm() {
   }
 }
 
+function syncDanaWebhookUi(settings = state.storeSettings || {}) {
+  const urlEl = el('danaWebhookUrlInput');
+  if (urlEl) {
+    urlEl.value = `${window.location.origin}/api/qris/dana-webhook`;
+  }
+  const statusEl = el('danaWebhookStatusText');
+  if (statusEl) {
+    if (settings.danaWebhookConfiguredByEnv) {
+      statusEl.textContent = '✅ Aktif via variabel server (DANA_WEBHOOK_SECRET).';
+    } else if (settings.hasDanaWebhookSecret) {
+      statusEl.textContent = '✅ Token webhook DANA aktif tersimpan di toko.';
+    } else {
+      statusEl.textContent = '⚪ Belum ada token webhook. Klik "Buat / Reset Token Webhook DANA" untuk menghubungkan HP Android.';
+    }
+  }
+}
+
+async function loadSandboxSampleQris() {
+  try {
+    setLoading(true);
+    const data = await apiFetch('/api/qris/sample');
+    if (data?.sampleStaticQris && el('sbStaticQris')) {
+      el('sbStaticQris').value = data.sampleStaticQris;
+      showToast('Contoh string QRIS statis EMVCo dimuat ke Sandbox.', 'info');
+    }
+  } catch (err) {
+    showToast(err.message, 'error');
+  } finally {
+    setLoading(false);
+  }
+}
+
+async function runSandboxQrisConvert() {
+  const staticQrisCode = el('sbStaticQris')?.value.trim() || '';
+  const amount = Math.round(Number(el('sbAmount')?.value || 0));
+  if (!Number.isInteger(amount) || amount < 1) {
+    showToast('Masukkan nominal uji minimal Rp 1.', 'warning');
+    return;
+  }
+  const btn = el('btnSbConvert');
+  btn.disabled = true;
+  try {
+    setLoading(true);
+    const res = await apiFetch('/api/qris/sandbox-convert', {
+      method: 'POST',
+      body: JSON.stringify({
+        staticQrisCode,
+        amount,
+        useSample: !staticQrisCode,
+      }),
+    });
+    if (!staticQrisCode && res.staticQris && el('sbStaticQris')) {
+      el('sbStaticQris').value = res.staticQris;
+    }
+    state.lastSandboxDynamicQris = res.dynamicQris || '';
+    el('sbQrImg').src = res.qrDataUrl || '';
+    el('sbMerchantInfo').textContent = `${res.merchantName || 'MERCHANT'} (${res.merchantCity || 'ID'}) • ${rupiah(res.amount)}${res.isSampleTemplate ? ' [Template Sandbox]' : ''}`;
+    el('sbCrcBadge').textContent = `Tag 01: ${res.sourceInitiation} → ${res.targetInitiation} (Dinamis) • CRC-16: ${res.crc}`;
+    el('sbDynamicPayload').textContent = res.dynamicQris || '';
+    renderSandboxTlvTable(res.tags || []);
+    el('sbResultBox')?.classList.remove('hidden');
+    showToast('QRIS Dinamis EMVCo & CRC-16 berhasil digenerate!', 'success');
+  } catch (err) {
+    showToast(err.message, 'error');
+  } finally {
+    btn.disabled = false;
+    setLoading(false);
+  }
+}
+
+function renderSandboxTlvTable(tags) {
+  const wrap = el('sbTagTable');
+  if (!wrap) return;
+  wrap.textContent = '';
+  if (!Array.isArray(tags) || tags.length === 0) return;
+
+  const table = document.createElement('table');
+  const thead = document.createElement('thead');
+  const hr = document.createElement('tr');
+  ['Tag', 'Keterangan', 'Panjang', 'Nilai'].forEach((h) => {
+    const th = document.createElement('th');
+    th.textContent = h;
+    hr.appendChild(th);
+  });
+  thead.appendChild(hr);
+  table.appendChild(thead);
+
+  const tbody = document.createElement('tbody');
+  for (const t of tags) {
+    const tr = document.createElement('tr');
+    if (t.tag === '01' || t.tag === '54' || t.tag === '63') {
+      tr.style.background = '#FFFBEB';
+    }
+    const c1 = document.createElement('td');
+    c1.style.fontWeight = '700';
+    c1.textContent = t.tag;
+    const c2 = document.createElement('td');
+    c2.textContent = t.label || '-';
+    const c3 = document.createElement('td');
+    c3.textContent = String(t.length);
+    const c4 = document.createElement('td');
+    c4.style.wordBreak = 'break-all';
+    c4.style.fontFamily = 'monospace';
+    c4.textContent = t.value;
+    tr.append(c1, c2, c3, c4);
+    tbody.appendChild(tr);
+  }
+  table.appendChild(tbody);
+  wrap.appendChild(table);
+}
+
+async function loadDanaNotifications() {
+  try {
+    const res = await apiFetch('/api/qris/notifications');
+    if (res?.storeSettings) {
+      state.storeSettings = res.storeSettings;
+      syncDanaWebhookUi(res.storeSettings);
+    }
+    const wrap = el('danaNotificationsList');
+    if (!wrap) return;
+    wrap.textContent = '';
+    const list = Array.isArray(res?.notifications) ? res.notifications : [];
+    if (list.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'empty-state';
+      empty.style.padding = '12px';
+      empty.textContent = 'Belum ada riwayat notifikasi masuk dari DANA.';
+      wrap.appendChild(empty);
+      return;
+    }
+    for (const n of list.slice(0, 8)) {
+      const card = document.createElement('div');
+      card.className = 'dana-notif-item';
+      const top = document.createElement('div');
+      top.className = 'row';
+      top.style.margin = '0 0 4px';
+      const amt = document.createElement('b');
+      amt.textContent = n.amount > 0 ? rupiah(n.amount) : 'Diabaikan';
+      const badge = document.createElement('span');
+      badge.className =
+        n.status === 'matched'
+          ? 'status-chip chip-green'
+          : n.status === 'unmatched'
+            ? 'status-chip chip-amber'
+            : 'status-chip chip-gray';
+      badge.textContent =
+        n.status === 'matched'
+          ? `Lunas (${n.txNumber || 'OK'})`
+          : n.status === 'unmatched'
+            ? 'Belum Cocok'
+            : 'Diabaikan';
+      top.append(amt, badge);
+
+      const desc = document.createElement('div');
+      desc.style.color = '#374151';
+      desc.textContent = n.summaryText || n.reason || '-';
+
+      const tm = document.createElement('small');
+      tm.style.color = '#6B7280';
+      tm.textContent = `${formatDateTimeId(n.receivedAtIso)} • ${n.source || 'dana'}`;
+
+      card.append(top, desc, tm);
+      wrap.appendChild(card);
+    }
+  } catch {
+    // Non-blocking
+  }
+}
+
+async function generateDanaWebhookToken() {
+  const ok = await showConfirm({
+    title: 'Buat / Reset Token Webhook DANA?',
+    message: 'Token lama akan langsung diganti dengan token baru untuk autentikasi pembaca notifikasi Android.',
+    confirmText: 'Buat Token Baru',
+  });
+  if (!ok) return;
+  try {
+    setLoading(true);
+    const res = await apiFetch('/api/qris/webhook-token', { method: 'POST' });
+    if (res?.settings) {
+      state.storeSettings = res.settings;
+      syncDanaWebhookUi(res.settings);
+    }
+    if (res?.webhookSecret) {
+      el('danaWebhookTokenValue').textContent = res.webhookSecret;
+      el('danaWebhookTokenRevealBox')?.classList.remove('hidden');
+      showToast('Token webhook DANA baru berhasil dibuat!', 'success');
+    }
+  } catch (err) {
+    showToast(err.message, 'error');
+  } finally {
+    setLoading(false);
+  }
+}
+
+async function copyTextToClipboard(text, okMsg = 'Berhasil disalin!') {
+  if (!text) return;
+  try {
+    await navigator.clipboard.writeText(text);
+    showToast(okMsg, 'success');
+  } catch {
+    showToast('Gagal menyalin otomatis. Silakan salin manual.', 'warning');
+  }
+}
+
 async function handleSaveSettings(e) {
-  e.preventDefault();
+  e?.preventDefault?.();
   const storeName = el('setStoreName').value.trim();
   if (!storeName) {
     showToast('Nama toko wajib diisi.', 'warning');
     return;
   }
   const btn = el('btnSaveSettings');
-  btn.disabled = true;
+  const qrisBtn = el('btnSaveQrisSettings');
+  if (btn) btn.disabled = true;
+  if (qrisBtn) qrisBtn.disabled = true;
   setLoading(true);
   try {
     let logoAssetId = state.storeSettings.logoAssetId || '';
@@ -2010,18 +2514,22 @@ async function handleSaveSettings(e) {
         showLogo: el('setShowLogo').checked,
         showAddress: el('setShowAddress').checked,
         showPhone: el('setShowPhone').checked,
+        staticQrisCode: el('setStaticQrisCode')?.value.trim() ?? '',
+        qrisSandboxMode: el('setQrisSandboxMode')?.checked ?? true,
       }),
     });
 
     state.storeSettings = res.settings || state.storeSettings;
     state.pendingLogoImage = null;
     state.removeLogoImage = false;
+    syncDanaWebhookUi(state.storeSettings);
     await applyStoreBranding();
-    showToast('Pengaturan toko berhasil disimpan permanen!', 'success');
+    showToast('Pengaturan toko & QRIS berhasil disimpan permanen!', 'success');
   } catch (err) {
     showToast(err.message, 'error');
   } finally {
-    btn.disabled = false;
+    if (btn) btn.disabled = false;
+    if (qrisBtn) qrisBtn.disabled = false;
     setLoading(false);
   }
 }
@@ -2175,6 +2683,7 @@ async function boot() {
     el('btnTogglePass').textContent = isPass ? 'Tutup' : 'Lihat';
   });
   el('loginForm').addEventListener('submit', handlePosLogin);
+  el('adminSetupForm')?.addEventListener('submit', handleAdminSetup);
   el('btnLogout').addEventListener('click', logoutPos);
 
   el('tabKasir').addEventListener('click', () => gantiTab('kasir'));
@@ -2290,8 +2799,33 @@ async function boot() {
   el('btnModalPrintBle').addEventListener('click', triggerBluetoothPrint);
   el('btnModalPrintBrowser').addEventListener('click', triggerBrowserPrint);
 
-  // Settings
+  // Settings & QRIS Sandbox / DANA
   el('settingsForm').addEventListener('submit', handleSaveSettings);
+  el('btnSaveQrisSettings')?.addEventListener('click', handleSaveSettings);
+  el('btnSbLoadSample')?.addEventListener('click', loadSandboxSampleQris);
+  el('btnSbUseStore')?.addEventListener('click', () => {
+    const code = el('setStaticQrisCode')?.value.trim() || state.storeSettings?.staticQrisCode || '';
+    if (!code) {
+      showToast('Kode QRIS Statis toko masih kosong. Gunakan Muat Contoh EMVCo.', 'warning');
+      return;
+    }
+    el('sbStaticQris').value = code;
+    showToast('Kode QRIS toko disalin ke Sandbox.', 'info');
+  });
+  el('btnSbConvert')?.addEventListener('click', runSandboxQrisConvert);
+  el('btnSbCopy')?.addEventListener('click', () => copyTextToClipboard(state.lastSandboxDynamicQris, 'Payload QRIS Dinamis disalin!'));
+  el('btnCopyDanaWebhookUrl')?.addEventListener('click', () => copyTextToClipboard(el('danaWebhookUrlInput')?.value, 'URL Webhook DANA disalin!'));
+  el('btnGenerateDanaWebhookToken')?.addEventListener('click', generateDanaWebhookToken);
+  el('btnCopyDanaToken')?.addEventListener('click', () => copyTextToClipboard(el('danaWebhookTokenValue')?.textContent, 'Token Webhook DANA disalin!'));
+  el('btnRefreshDanaLog')?.addEventListener('click', loadDanaNotifications);
+
+  // QRIS Checkout Modal Controls
+  el('btnQrisCancel')?.addEventListener('click', cancelActiveQrisModal);
+  el('btnQrisCopyPayload')?.addEventListener('click', () =>
+    copyTextToClipboard(state.activeQrisIntent?.dynamicQris || '', 'Kode QRIS Dinamis disalin!')
+  );
+  el('btnQrisSimulateDana')?.addEventListener('click', simulateDanaNotificationForActiveIntent);
+  el('btnQrisManualConfirm')?.addEventListener('click', confirmManualQrisPayment);
   el('setLogoFile').addEventListener('change', async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -2438,6 +2972,10 @@ async function boot() {
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
       modalIds.forEach((mId) => el(mId)?.classList.add('hidden'));
+      const qrisOverlay = el('qrisPaymentModal');
+      if (qrisOverlay && !qrisOverlay.classList.contains('hidden')) {
+        cancelActiveQrisModal();
+      }
     }
   });
 
@@ -2539,6 +3077,7 @@ async function triggerPwaInstall() {
 
 function applyPendingPwaUpdate() {
   if (state.waitingSw) {
+    state.manualSwUpdateRequested = true;
     state.waitingSw.postMessage({ type: 'SKIP_WAITING' });
     el('pwaUpdateBanner')?.classList.add('hidden');
   }
@@ -2571,7 +3110,8 @@ function registerServiceWorker() {
 
   let refreshing = false;
   navigator.serviceWorker.addEventListener('controllerchange', () => {
-    if (refreshing || state.isCheckingOut) return;
+    // Hanya reload jika pengguna secara eksplisit menekan tombol Perbarui, jangan pernah ganggu sesi aktif
+    if (!state.manualSwUpdateRequested || refreshing || state.isCheckingOut) return;
     refreshing = true;
     window.location.reload();
   });
