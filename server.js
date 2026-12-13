@@ -218,6 +218,7 @@ app.get('/api/store-public', async (req, res, next) => {
         : rawSlogan.replace(/sellal|kasir\s*pro/gi, '').trim() || 'Sistem Kasir & Manajemen Warung',
       logoDataUrl,
       needsAdminSetup,
+      adminSetupChecked: true,
       turnstileEnabled: turnstile.enabled,
       turnstileSiteKey: turnstile.enabled ? turnstile.siteKey : '',
     });
@@ -392,10 +393,12 @@ app.use((req, res) => {
 
 app.use((err, req, res, _next) => {
   console.error('Unhandled server error:', err);
+  const status = Number(err?.status) || 500;
+  const message = status >= 500 && err?.message ? err.message : 'Terjadi kesalahan pada server.';
   if (req.path.startsWith('/api')) {
-    return res.status(500).json({ message: 'Terjadi kesalahan pada server.' });
+    return res.status(status).json({ message });
   }
-  res.status(500).send('Terjadi kesalahan pada server.');
+  res.status(status).send(message);
 });
 
 if (!process.env.VERCEL) {

@@ -151,6 +151,7 @@ const state = {
   isCheckingOut: false,
   activeCheckoutClientTxId: null,
   needsAdminSetup: false,
+  adminSetupStatus: 'unknown', // 'unknown' | 'needed' | 'exists' | 'error'
   activeQrisIntent: null,
   qrisEventSource: null,
   qrisPollTimer: null,
@@ -315,6 +316,7 @@ async function apiFetch(url, options = {}, hasRetriedAuth = false) {
 
   if (!res.ok) {
     const isAuthRoute =
+      url.startsWith('/api/store-public') ||
       url.startsWith('/api/login') ||
       url.startsWith('/api/setup-admin') ||
       url.startsWith('/api/session') ||
@@ -447,10 +449,17 @@ async function loadPublicStoreBranding() {
   }
   try {
     const pub = await apiFetch('/api/store-public');
+    const checked = Boolean(pub && pub.adminSetupChecked !== false && typeof pub.needsAdminSetup === 'boolean');
     if (pub) {
       state.turnstileEnabled = Boolean(pub.turnstileEnabled && pub.turnstileSiteKey);
       state.turnstileSiteKey = pub.turnstileSiteKey || '';
-      state.needsAdminSetup = Boolean(pub.needsAdminSetup);
+      if (checked) {
+        state.adminSetupStatus = pub.needsAdminSetup ? 'needed' : 'exists';
+        state.needsAdminSetup = Boolean(pub.needsAdminSetup);
+      } else {
+        state.adminSetupStatus = 'error';
+        state.needsAdminSetup = false;
+      }
       syncLoginModeForms();
 
       if (!state.posUser) {
@@ -465,37 +474,112 @@ async function loadPublicStoreBranding() {
         if (state.turnstileEnabled) {
           initLoginTurnstile();
         } else {
+          clearTurnstileTimers();
           el('loginTurnstileContainer')?.classList.add('hidden');
         }
       } else if (state.turnstileEnabled) {
         ensureTurnstileScript();
       }
     }
-  } catch {
+    return { ok: checked, needsAdminSetup: state.needsAdminSetup };
+  } catch (err) {
+    state.adminSetupStatus = 'error';
+    state.needsAdminSetup = false;
+    syncLoginModeForms();
     if (!state.turnstileEnabled) {
       el('loginTurnstileContainer')?.classList.add('hidden');
     }
+    if (!state.posUser) {
+      showToast(
+        err?.message || 'Gagal terhubung ke server/database. Silakan muat ulang halaman.',
+        'warning',
+        5000
+      );
+    }
+    return { ok: false, error: err };
   }
 }
 
 function syncLoginModeForms() {
-  const showSetup = Boolean(state.needsAdminSetup);
+  const showSetup = state.adminSetupStatus === 'needed' && Boolean(state.needsAdminSetup);
   el('loginForm')?.classList.toggle('hidden', showSetup);
   el('adminSetupForm')?.classList.toggle('hidden', !showSetup);
 }
 
 // --- TURNSTILE WIDGET LIFECYCLE ---
 let turnstilePollTimer = null;
+let turnstileVerifyWatchdog = null;
 
-function showTurnstileFallbackHint(msg) {
+function clearTurnstileVerifyWatchdog() {
+  if (turnstileVerifyWatchdog) {
+    clearTimeout(turnstileVerifyWatchdog);
+    turnstileVerifyWatchdog = null;
+  }
+}
+
+function clearTurnstileTimers() {
+  if (turnstilePollTimer) {
+    clearInterval(turnstilePollTimer);
+    turnstilePollTimer = null;
+  }
+  clearTurnstileVerifyWatchdog();
+}
+
+function getOrCreateTurnstileDom(container) {
+  let mount = container.querySelector('#loginTurnstileMount');
+  let feedback = container.querySelector('#loginTurnstileFeedback');
+  if (!mount || !feedback) {
+    container.textContent = '';
+    mount = document.createElement('div');
+    mount.id = 'loginTurnstileMount';
+    mount.style.display = 'flex';
+    mount.style.justifyContent = 'center';
+    feedback = document.createElement('div');
+    feedback.id = 'loginTurnstileFeedback';
+    feedback.className = 'hidden';
+    feedback.style.display = 'flex';
+    feedback.style.alignItems = 'center';
+    feedback.style.justifyContent = 'center';
+    feedback.style.flexWrap = 'wrap';
+    feedback.style.gap = '6px';
+    feedback.style.marginTop = '4px';
+    container.append(mount, feedback);
+  }
+  return { mount, feedback };
+}
+
+function hideTurnstileFeedback() {
+  const container = el('loginTurnstileContainer');
+  const feedback = container?.querySelector('#loginTurnstileFeedback');
+  if (feedback) {
+    feedback.classList.add('hidden');
+    feedback.textContent = '';
+  }
+}
+
+function showTurnstileFallbackHint(msg, { clearMount = true, tone = 'error' } = {}) {
   const container = el('loginTurnstileContainer');
   if (!container || !state.turnstileEnabled) return;
   container.classList.remove('hidden');
-  container.textContent = '';
+  const { mount, feedback } = getOrCreateTurnstileDom(container);
+  if (clearMount) {
+    if (window.turnstile && state.turnstileWidgetId != null && typeof window.turnstile.remove === 'function') {
+      try {
+        window.turnstile.remove(state.turnstileWidgetId);
+      } catch {
+        // Ignore widget removal error
+      }
+    }
+    state.turnstileWidgetId = null;
+    mount.textContent = '';
+  }
+
+  feedback.classList.remove('hidden');
+  feedback.textContent = '';
 
   const text = document.createElement('span');
   text.style.fontSize = '12px';
-  text.style.color = '#991B1B';
+  text.style.color = tone === 'error' ? '#991B1B' : '#6B7280';
   text.textContent = msg;
 
   const btnRetry = document.createElement('button');
@@ -503,13 +587,25 @@ function showTurnstileFallbackHint(msg) {
   btnRetry.className = 'btn-outline btn-sm';
   btnRetry.textContent = 'Muat Ulang Verifikasi';
   btnRetry.addEventListener('click', () => {
+    clearTurnstileTimers();
+    if (window.turnstile && state.turnstileWidgetId != null && typeof window.turnstile.remove === 'function') {
+      try {
+        window.turnstile.remove(state.turnstileWidgetId);
+      } catch {
+        // Ignore widget removal error
+      }
+    }
     state.turnstileWidgetId = null;
     state.turnstileToken = '';
-    document.querySelector('script[data-turnstile-sdk="1"]')?.remove();
+    mount.textContent = '';
+    hideTurnstileFeedback();
+    if (!window.turnstile || typeof window.turnstile.render !== 'function') {
+      document.querySelector('script[data-turnstile-sdk="1"]')?.remove();
+    }
     initLoginTurnstile();
   });
 
-  container.append(text, btnRetry);
+  feedback.append(text, btnRetry);
 }
 
 window.__posTurnstileLoaded = () => {
@@ -541,21 +637,22 @@ function renderLoginTurnstileWidget() {
   }
   if (!container) return false;
   container.classList.remove('hidden');
+  const { mount } = getOrCreateTurnstileDom(container);
 
   const hasWidget =
-    container.querySelector('iframe') !== null ||
-    container.querySelector('input[name="cf-turnstile-response"]') !== null;
+    mount.querySelector('iframe') !== null ||
+    mount.querySelector('input[name="cf-turnstile-response"]') !== null;
   if (state.turnstileWidgetId != null && hasWidget) {
     return true;
   }
 
   if (!window.turnstile || typeof window.turnstile.render !== 'function') {
-    if (container.childElementCount === 0) {
+    if (mount.childElementCount === 0) {
       const loadingHint = document.createElement('span');
       loadingHint.style.fontSize = '12px';
       loadingHint.style.color = '#6B7280';
       loadingHint.textContent = 'Menyiapkan verifikasi keamanan...';
-      container.appendChild(loadingHint);
+      mount.appendChild(loadingHint);
     }
     return false;
   }
@@ -565,9 +662,12 @@ function renderLoginTurnstileWidget() {
   }
 
   try {
-    container.textContent = '';
+    mount.textContent = '';
+    hideTurnstileFeedback();
     state.turnstileToken = '';
-    const widgetId = window.turnstile.render(container, {
+    clearTurnstileVerifyWatchdog();
+
+    const widgetId = window.turnstile.render(mount, {
       sitekey: state.turnstileSiteKey,
       action: 'login',
       theme: 'light',
@@ -575,31 +675,62 @@ function renderLoginTurnstileWidget() {
       retry: 'auto',
       callback: (token) => {
         state.turnstileToken = token || '';
+        clearTurnstileVerifyWatchdog();
+        hideTurnstileFeedback();
       },
       'expired-callback': () => {
         state.turnstileToken = '';
+        clearTurnstileVerifyWatchdog();
+        showTurnstileFallbackHint('Sesi verifikasi kedaluwarsa. Muat ulang verifikasi.', {
+          clearMount: false,
+          tone: 'muted',
+        });
+      },
+      'timeout-callback': () => {
+        state.turnstileToken = '';
+        clearTurnstileVerifyWatchdog();
+        showTurnstileFallbackHint('Verifikasi keamanan habis waktu. Silakan muat ulang.', {
+          clearMount: true,
+          tone: 'error',
+        });
       },
       'error-callback': (errorCode) => {
         state.turnstileToken = '';
         state.turnstileWidgetId = null;
+        clearTurnstileVerifyWatchdog();
         const codeHint = errorCode ? ` (${errorCode})` : '';
-        showTurnstileFallbackHint(`Verifikasi Cloudflare tidak dapat dimuat${codeHint}.`);
+        showTurnstileFallbackHint(`Verifikasi Cloudflare tidak dapat dimuat${codeHint}.`, {
+          clearMount: true,
+          tone: 'error',
+        });
       },
     });
     state.turnstileWidgetId = widgetId ?? null;
+    if (state.turnstileWidgetId != null) {
+      turnstileVerifyWatchdog = setTimeout(() => {
+        if (
+          !state.turnstileToken &&
+          !state.posUser &&
+          !el('loginPage')?.classList.contains('hidden')
+        ) {
+          showTurnstileFallbackHint('Verifikasi berlangsung lama?', {
+            clearMount: false,
+            tone: 'muted',
+          });
+        }
+      }, 15_000);
+    }
     return state.turnstileWidgetId != null;
   } catch {
     state.turnstileWidgetId = null;
+    clearTurnstileVerifyWatchdog();
     showTurnstileFallbackHint('Gagal menampilkan widget keamanan.');
     return false;
   }
 }
 
 function initLoginTurnstile() {
-  if (turnstilePollTimer) {
-    clearInterval(turnstilePollTimer);
-    turnstilePollTimer = null;
-  }
+  clearTurnstileTimers();
   if (!state.turnstileEnabled || !state.turnstileSiteKey) {
     el('loginTurnstileContainer')?.classList.add('hidden');
     return;
@@ -622,8 +753,11 @@ function initLoginTurnstile() {
 
 function resetLoginTurnstile() {
   state.turnstileToken = '';
+  clearTurnstileTimers();
+  hideTurnstileFeedback();
   if (!state.turnstileEnabled) return;
   const container = el('loginTurnstileContainer');
+  const mount = container?.querySelector('#loginTurnstileMount');
   if (window.turnstile && state.turnstileWidgetId != null) {
     try {
       if (typeof window.turnstile.remove === 'function') {
@@ -637,7 +771,7 @@ function resetLoginTurnstile() {
     }
   }
   state.turnstileWidgetId = null;
-  if (container) container.textContent = '';
+  if (mount) mount.textContent = '';
   if (!state.posUser && !el('loginPage')?.classList.contains('hidden')) {
     initLoginTurnstile();
   }
@@ -656,13 +790,15 @@ function closeAllAppModals() {
   ].forEach((mId) => el(mId)?.classList.add('hidden'));
 }
 
-function resetToLoginScreen({
+async function resetToLoginScreen({
   skipBrandingReload = false,
   sessionExpiredNotice = false,
   preserveSavedToken = false,
 } = {}) {
+  const wasAuthenticated = state.authStatus === 'authenticated' || Boolean(state.posUser);
   stopQrisPaymentListeners();
   closeAllAppModals();
+  clearTurnstileTimers();
 
   state.authStatus = 'unauthenticated';
   state.posUser = null;
@@ -712,6 +848,7 @@ function resetToLoginScreen({
   renderCart();
   el('app').classList.add('hidden');
   el('mobileCartBar').classList.add('hidden');
+  syncLoginModeForms();
   el('loginPage').classList.remove('hidden');
 
   if (!skipBrandingReload) {
@@ -723,12 +860,12 @@ function resetToLoginScreen({
       }
       state.turnstileWidgetId = null;
     }
-    loadPublicStoreBranding();
+    await loadPublicStoreBranding();
   } else if (state.turnstileEnabled && state.turnstileSiteKey) {
     resetLoginTurnstile();
   }
 
-  if (sessionExpiredNotice) {
+  if (sessionExpiredNotice && wasAuthenticated && state.adminSetupStatus === 'exists') {
     const now = Date.now();
     if (now - lastSessionNoticeAt > 3000) {
       lastSessionNoticeAt = now;
@@ -929,7 +1066,9 @@ async function handleAdminSetup(e) {
         'cf-turnstile-response': turnstileToken,
       }),
     });
+    state.adminSetupStatus = 'exists';
     state.needsAdminSetup = false;
+    syncLoginModeForms();
     el('adminSetupForm').reset();
     await enterAuthenticatedApp(data, 'kasir');
     showToast(`Akun Admin "${data.username}" berhasil dibuat & siap digunakan!`, 'success');
@@ -3340,7 +3479,13 @@ async function boot() {
 
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible' && state.authStatus === 'authenticated') {
-      refreshActiveSession().catch(() => {});
+      refreshActiveSession()
+        .then((res) => {
+          if (res?.status === 'unauthenticated' && state.authStatus === 'authenticated') {
+            resetToLoginScreen({ sessionExpiredNotice: true });
+          }
+        })
+        .catch(() => {});
     }
   });
 
@@ -3350,6 +3495,7 @@ async function boot() {
     if (!isAuthenticated) {
       await loadPublicStoreBranding();
     } else {
+      state.adminSetupStatus = 'exists';
       loadPublicStoreBranding().catch(() => {});
     }
   } finally {
