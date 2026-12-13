@@ -409,7 +409,7 @@ declare
   v_tx_id text := 'tx_' || p_client_tx_id;
   v_existing public.transactions%rowtype;
   v_existing_items jsonb;
-  v_item jsonb;
+  v_item record;
   v_prod public.products%rowtype;
   v_qty integer;
   v_subtotal integer := 0;
@@ -487,7 +487,7 @@ begin
     group by key
     order by key
   loop
-    v_qty := v_item.qty;
+    v_qty := v_item.qty::integer;
     if v_qty is null or v_qty <= 0 or v_qty > 10000 then
       raise exception 'Kuantitas produk tidak valid.' using errcode = 'P0001';
     end if;
@@ -524,7 +524,7 @@ begin
   end if;
   v_kembalian := v_bayar - v_total;
 
-  v_tx_num := coalesce(nullif(trim(p_tx_number), ''), 'TRX-' || to_char(v_date_key, 'YYYYMMDD') || '-' || upper(substr(encode(gen_random_bytes(2), 'hex'), 1, 4)));
+  v_tx_num := coalesce(nullif(trim(p_tx_number), ''), 'TRX-' || to_char(v_date_key, 'YYYYMMDD') || '-' || upper(substr(md5(random()::text || clock_timestamp()::text), 1, 4)));
 
   insert into public.transactions (
     id, tx_number, client_tx_id, cashier_id, kasir, pelanggan,
@@ -546,7 +546,7 @@ begin
     order by key
   loop
     select * into v_prod from public.products where id = v_item.pid;
-    v_qty := v_item.qty;
+    v_qty := v_item.qty::integer;
     v_before := v_prod.stok;
     v_after := v_before - v_qty;
     v_line_total := v_prod.harga * v_qty;
@@ -664,7 +664,7 @@ begin
     id, product_id, product_name, type, delta, stock_before, stock_after,
     note, actor_id, actor_username, transaction_id, created_at_iso
   ) values (
-    'log_' || floor(extract(epoch from v_now) * 1000)::bigint::text || '_' || substr(encode(gen_random_bytes(3), 'hex'), 1, 6),
+    'log_' || floor(extract(epoch from v_now) * 1000)::bigint::text || '_' || substr(md5(random()::text || clock_timestamp()::text), 1, 6),
     v_prod.id,
     v_prod.nama,
     case when v_delta > 0 then 'restock' else 'adjustment' end,

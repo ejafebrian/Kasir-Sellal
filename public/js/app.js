@@ -11,11 +11,15 @@ import { renderReceiptElement, DEFAULT_SELLAL_LOGO_SVG } from './receipt.js';
 import { printerService } from './printer.js';
 
 const POS_TAB_STORAGE_KEY = 'sellal_active_tab';
-const POS_TOKEN_STORAGE_KEY = 'sellal_pos_token';
+const LEGACY_POS_TOKEN_KEY = 'sellal_pos_token';
 const POS_AUTH_DEBUG_STORAGE_KEY = 'sellal_auth_debug';
 const POS_SW_RELOAD_GUARD_KEY = 'sellal_sw_reloaded_at';
 const VALID_TABS = new Set(['kasir', 'produk', 'laporan', 'pengaturan']);
 const CLIENT_AUTH_LOG_MAX = 50;
+
+let supabaseClient = null;
+let supabaseConfig = { url: '', anonKey: '' };
+let supabaseAuthSubscription = null;
 
 function isClientAuthDebugEnabled() {
   if (window.__POS_AUTH_DEBUG__ === true) return true;
@@ -54,46 +58,116 @@ function recordClientAuthEvent(event, meta = {}) {
   return safe;
 }
 
-function getSavedPosToken() {
+function cleanupLegacyPosTokenStorage() {
   try {
-    const ls = window.localStorage?.getItem(POS_TOKEN_STORAGE_KEY);
-    if (ls) return ls;
+    window.localStorage?.removeItem(LEGACY_POS_TOKEN_KEY);
   } catch {
-    // Ignore localStorage restriction
+    // Ignore storage restriction
   }
   try {
-    const ss = window.sessionStorage?.getItem(POS_TOKEN_STORAGE_KEY);
-    if (ss) return ss;
+    window.sessionStorage?.removeItem(LEGACY_POS_TOKEN_KEY);
   } catch {
-    // Ignore sessionStorage restriction
-  }
-  return null;
-}
-
-function savePosToken(token) {
-  if (!token) return;
-  try {
-    window.localStorage?.setItem(POS_TOKEN_STORAGE_KEY, token);
-  } catch {
-    // Ignore localStorage restriction
-  }
-  try {
-    window.sessionStorage?.setItem(POS_TOKEN_STORAGE_KEY, token);
-  } catch {
-    // Ignore sessionStorage restriction
+    // Ignore storage restriction
   }
 }
 
-function clearSavedPosToken() {
+function getSupabaseProjectStorageKey() {
+  if (!supabaseConfig.url) return '';
   try {
-    window.localStorage?.removeItem(POS_TOKEN_STORAGE_KEY);
+    const host = new URL(supabaseConfig.url).hostname.split('.')[0];
+    return host ? `sb-${host}-auth-token` : '';
   } catch {
-    // Ignore localStorage restriction
+    return '';
+  }
+}
+
+function ensureSupabaseClient(url, anonKey) {
+  const cleanUrl = String(url || '').trim();
+  const cleanKey = String(anonKey || '').trim();
+  if (!cleanUrl || !cleanKey) return supabaseClient;
+  if (supabaseClient && supabaseConfig.url === cleanUrl && supabaseConfig.anonKey === cleanKey) {
+    return supabaseClient;
+  }
+  if (!window.supabase || typeof window.supabase.createClient !== 'function') {
+    return null;
+  }
+  if (supabaseAuthSubscription) {
+    try {
+      supabaseAuthSubscription.unsubscribe();
+    } catch {
+      // Ignore cleanup
+    }
+    supabaseAuthSubscription = null;
+  }
+
+  supabaseConfig = { url: cleanUrl, anonKey: cleanKey };
+  supabaseClient = window.supabase.createClient(cleanUrl, cleanKey, {
+    auth: {
+      persistSession: true,
+      autoRefreshToken: true,
+      detectSessionInUrl: false,
+    },
+  });
+
+  const { data } = supabaseClient.auth.onAuthStateChange((event, session) => {
+    if (session?.access_token) {
+      state.posToken = session.access_token;
+    } else if (event === 'SIGNED_OUT') {
+      state.posToken = null;
+      if (state.authStatus === 'authenticated' && !state.isManualLoggingOut && !state.isRestoringSession) {
+        recordClientAuthEvent('AUTO_LOGOUT_TRIGGERED', { reason: 'SUPABASE_SIGNED_OUT' });
+        resetToLoginScreen({ skipBrandingReload: false, sessionExpiredNotice: false });
+      }
+    }
+  });
+  supabaseAuthSubscription = data?.subscription || null;
+  return supabaseClient;
+}
+
+async function getFreshAccessToken({ forceRefresh = false } = {}) {
+  if (!supabaseClient) {
+    return { token: state.posToken || '', error: null, isTransientError: false };
   }
   try {
-    window.sessionStorage?.removeItem(POS_TOKEN_STORAGE_KEY);
-  } catch {
-    // Ignore sessionStorage restriction
+    if (forceRefresh) {
+      const { data, error } = await supabaseClient.auth.refreshSession();
+      if (error || !data?.session?.access_token) {
+        const errStatus = Number(error?.status || 0);
+        const msg = String(error?.message || '').toLowerCase();
+        const isTransientError =
+          errStatus === 0 ||
+          errStatus >= 500 ||
+          msg.includes('fetch') ||
+          msg.includes('network') ||
+          msg.includes('timeout');
+        return { token: '', error, isTransientError };
+      }
+      state.posToken = data.session.access_token;
+      return { token: data.session.access_token, error: null, isTransientError: false };
+    }
+
+    const { data, error } = await supabaseClient.auth.getSession();
+    if (error) {
+      return { token: state.posToken || '', error, isTransientError: false };
+    }
+    const session = data?.session;
+    if (!session?.access_token) {
+      return { token: '', error: null, isTransientError: false };
+    }
+
+    const expiresAtMs = Number(session.expires_at || 0) * 1000;
+    if (expiresAtMs > 0 && expiresAtMs - Date.now() < 45_000) {
+      const { data: refreshed, error: refErr } = await supabaseClient.auth.refreshSession();
+      if (!refErr && refreshed?.session?.access_token) {
+        state.posToken = refreshed.session.access_token;
+        return { token: refreshed.session.access_token, error: null, isTransientError: false };
+      }
+    }
+
+    state.posToken = session.access_token;
+    return { token: session.access_token, error: null, isTransientError: false };
+  } catch (err) {
+    return { token: '', error: err, isTransientError: true };
   }
 }
 
@@ -127,7 +201,10 @@ const state = {
   authStatus: 'loading', // 'loading' | 'authenticated' | 'unauthenticated'
   activeTab: 'kasir',
   posUser: null,
-  posToken: getSavedPosToken(),
+  posToken: null,
+  isManualLoggingOut: false,
+  isHandlingLoginTransition: false,
+  isRestoringSession: false,
   turnstileEnabled: false,
   turnstileSiteKey: '',
   turnstileWidgetId: null,
@@ -195,33 +272,73 @@ let lastSessionNoticeAt = 0;
 async function refreshActiveSession({ force = false } = {}) {
   if (activeSessionRefreshPromise) return activeSessionRefreshPromise;
   activeSessionRefreshPromise = (async () => {
-    const endpoint = force ? '/api/refresh' : '/api/session';
-    const savedToken = state.posToken || getSavedPosToken();
+    const endpoint = '/api/session';
     recordClientAuthEvent(force ? 'TOKEN_REFRESH_STARTED' : 'SESSION_VALIDATION_STARTED', {
       endpoint,
       authStatus: state.authStatus,
     });
     try {
-      const res = await fetch(endpoint, {
-        method: force ? 'POST' : 'GET',
+      const tokenRes = await getFreshAccessToken({ forceRefresh: force });
+      if (force && tokenRes.isTransientError) {
+        return {
+          status: 'error',
+          httpStatus: 0,
+          message: 'Gangguan koneksi saat menyegarkan sesi Supabase.',
+        };
+      }
+      const activeToken = tokenRes.token;
+      if (!activeToken) {
+        recordClientAuthEvent(force ? 'TOKEN_REFRESH_FAILED' : 'SESSION_VALIDATION_FAILED', {
+          endpoint,
+          status: 401,
+          reason: 'MISSING_TOKEN',
+        });
+        return { status: 'unauthenticated', reason: 'MISSING_TOKEN' };
+      }
+
+      let res = await fetch(endpoint, {
+        method: 'GET',
         credentials: 'same-origin',
         cache: 'no-store',
         headers: {
           'X-Requested-With': 'XMLHttpRequest',
-          ...(savedToken ? { 'X-POS-Token': savedToken } : {}),
+          Authorization: `Bearer ${activeToken}`,
         },
       });
-      if (res.status === 401) {
-        const latestToken = state.posToken || getSavedPosToken();
-        if (!latestToken || latestToken === savedToken) {
-          clearSavedPosToken();
+
+      let data = await res.json().catch(() => null);
+      if (res.status === 401 || (res.ok && data && !data.authenticated)) {
+        if (!force && supabaseClient) {
+          const retryTok = await getFreshAccessToken({ forceRefresh: true });
+          if (retryTok.isTransientError) {
+            return {
+              status: 'error',
+              httpStatus: 0,
+              message: 'Gangguan koneksi saat menyegarkan sesi.',
+            };
+          }
+          if (retryTok.token) {
+            res = await fetch(endpoint, {
+              method: 'GET',
+              credentials: 'same-origin',
+              cache: 'no-store',
+              headers: {
+                'X-Requested-With': 'XMLHttpRequest',
+                Authorization: `Bearer ${retryTok.token}`,
+              },
+            });
+            data = await res.json().catch(() => null);
+          }
         }
+      }
+
+      if (res.status === 401) {
         recordClientAuthEvent(force ? 'TOKEN_REFRESH_FAILED' : 'SESSION_VALIDATION_FAILED', {
           endpoint,
           status: 401,
-          reason: 'HTTP_401',
+          reason: data?.reason || 'HTTP_401',
         });
-        return { status: 'unauthenticated', reason: 'HTTP_401' };
+        return { status: 'unauthenticated', reason: data?.reason || 'HTTP_401' };
       }
       if (!res.ok) {
         recordClientAuthEvent(force ? 'TOKEN_REFRESH_FAILED' : 'SESSION_VALIDATION_FAILED', {
@@ -232,19 +349,18 @@ async function refreshActiveSession({ force = false } = {}) {
         return {
           status: 'error',
           httpStatus: res.status,
-          message: `Gangguan server (${res.status}) saat memeriksa sesi.`,
+          message: data?.message || `Gangguan server (${res.status}) saat memeriksa sesi.`,
         };
       }
-      const data = await res.json();
+
       if (data && data.authenticated) {
         const canonicalRole = isAdminUser(data) ? 'Admin' : 'Kasir';
         state.posUser = {
+          id: data.id,
           username: data.username,
           displayName: data.displayName,
           role: canonicalRole,
         };
-        state.posToken = data.posToken || savedToken || null;
-        if (state.posToken) savePosToken(state.posToken);
         if (data.storeSettings) state.storeSettings = data.storeSettings;
         recordClientAuthEvent(force ? 'TOKEN_REFRESH_SUCCESS' : 'SESSION_VALIDATION_SUCCESS', {
           endpoint,
@@ -254,10 +370,7 @@ async function refreshActiveSession({ force = false } = {}) {
         });
         return { status: 'authenticated', data: { ...data, role: canonicalRole } };
       }
-      const latestToken = state.posToken || getSavedPosToken();
-      if (!latestToken || latestToken === savedToken) {
-        clearSavedPosToken();
-      }
+
       recordClientAuthEvent(force ? 'TOKEN_REFRESH_FAILED' : 'SESSION_VALIDATION_FAILED', {
         endpoint,
         status: 200,
@@ -283,11 +396,23 @@ async function refreshActiveSession({ force = false } = {}) {
 }
 
 async function apiFetch(url, options = {}, hasRetriedAuth = false) {
-  const activeToken = state.posToken || getSavedPosToken();
+  const isPublicAuthRoute =
+    url.startsWith('/api/store-public') ||
+    url.startsWith('/api/login') ||
+    url.startsWith('/api/setup-admin') ||
+    url.startsWith('/api/session') ||
+    url.startsWith('/api/refresh');
+
+  let activeToken = '';
+  if (!isPublicAuthRoute) {
+    const tokenRes = await getFreshAccessToken();
+    activeToken = tokenRes.token || '';
+  }
+
   const headers = {
     'X-Requested-With': 'XMLHttpRequest',
     ...(options.body ? { 'Content-Type': 'application/json' } : {}),
-    ...(activeToken ? { 'X-POS-Token': activeToken } : {}),
+    ...(activeToken ? { Authorization: `Bearer ${activeToken}` } : {}),
     ...(options.headers || {}),
   };
 
@@ -315,13 +440,7 @@ async function apiFetch(url, options = {}, hasRetriedAuth = false) {
   }
 
   if (!res.ok) {
-    const isAuthRoute =
-      url.startsWith('/api/store-public') ||
-      url.startsWith('/api/login') ||
-      url.startsWith('/api/setup-admin') ||
-      url.startsWith('/api/session') ||
-      url.startsWith('/api/refresh') ||
-      url.startsWith('/api/logout');
+    const isAuthRoute = isPublicAuthRoute || url.startsWith('/api/logout');
 
     let authRedirected = false;
     if (res.status === 401 && !isAuthRoute) {
@@ -351,6 +470,7 @@ async function apiFetch(url, options = {}, hasRetriedAuth = false) {
           status: 401,
           reason: data?.reason || 'SESSION_INVALID',
         });
+        await supabaseClient?.auth.signOut({ scope: 'local' }).catch(() => {});
         resetToLoginScreen({ sessionExpiredNotice: true });
       }
     }
@@ -441,7 +561,7 @@ async function applyStoreBranding() {
   el('printerModalPaper').textContent = s.paperWidth === '80mm' ? '80 mm' : '58 mm';
 }
 
-async function loadPublicStoreBranding() {
+async function loadPublicStoreBranding({ deferTurnstile = false } = {}) {
   if (!state.posUser) {
     renderBrandLogoInto(el('loginLogoBox'), '', DEFAULT_LOGIN_LOGO_SVG, 'Sistem Kasir & Manajemen Warung');
     el('loginStoreTitle').textContent = 'Sistem Kasir & Manajemen Warung';
@@ -451,6 +571,9 @@ async function loadPublicStoreBranding() {
     const pub = await apiFetch('/api/store-public');
     const checked = Boolean(pub && pub.adminSetupChecked !== false && typeof pub.needsAdminSetup === 'boolean');
     if (pub) {
+      if (pub.supabaseUrl && pub.supabaseAnonKey) {
+        ensureSupabaseClient(pub.supabaseUrl, pub.supabaseAnonKey);
+      }
       state.turnstileEnabled = Boolean(pub.turnstileEnabled && pub.turnstileSiteKey);
       state.turnstileSiteKey = pub.turnstileSiteKey || '';
       if (checked) {
@@ -471,11 +594,13 @@ async function loadPublicStoreBranding() {
           state.logoDataUrl = safeLogo;
           renderBrandLogoInto(el('loginLogoBox'), safeLogo, DEFAULT_LOGIN_LOGO_SVG, loginBrand.title);
         }
-        if (state.turnstileEnabled) {
-          initLoginTurnstile();
-        } else {
-          clearTurnstileTimers();
-          el('loginTurnstileContainer')?.classList.add('hidden');
+        if (!deferTurnstile) {
+          if (state.turnstileEnabled) {
+            initLoginTurnstile();
+          } else {
+            clearTurnstileTimers();
+            el('loginTurnstileContainer')?.classList.add('hidden');
+          }
         }
       } else if (state.turnstileEnabled) {
         ensureTurnstileScript();
@@ -489,7 +614,7 @@ async function loadPublicStoreBranding() {
     if (!state.turnstileEnabled) {
       el('loginTurnstileContainer')?.classList.add('hidden');
     }
-    if (!state.posUser) {
+    if (!state.posUser && !deferTurnstile) {
       showToast(
         err?.message || 'Gagal terhubung ke server/database. Silakan muat ulang halaman.',
         'warning',
@@ -802,7 +927,10 @@ async function resetToLoginScreen({
 
   state.authStatus = 'unauthenticated';
   state.posUser = null;
-  state.posToken = preserveSavedToken ? getSavedPosToken() : null;
+  if (!preserveSavedToken) {
+    state.posToken = null;
+    clearSavedActiveTab();
+  }
   state.activeTab = 'kasir';
   state.cart = [];
   state.products = [];
@@ -822,10 +950,6 @@ async function resetToLoginScreen({
   state.currentReceiptTx = null;
   state.currentDetailTx = null;
   state.turnstileToken = '';
-  if (!preserveSavedToken) {
-    clearSavedPosToken();
-    clearSavedActiveTab();
-  }
 
   if (el('loginUsername')) el('loginUsername').value = '';
   if (el('loginPassword')) {
@@ -878,12 +1002,14 @@ async function enterAuthenticatedApp(data, preferredTab = 'kasir') {
   const canonicalRole = isAdminUser(data) ? 'Admin' : 'Kasir';
   state.authStatus = 'authenticated';
   state.posUser = {
+    id: data.id,
     username: data.username,
     displayName: data.displayName,
     role: canonicalRole,
   };
-  state.posToken = data.posToken || state.posToken || getSavedPosToken();
-  if (state.posToken) savePosToken(state.posToken);
+  if (data?.session?.access_token) {
+    state.posToken = data.session.access_token;
+  }
   state.storeSettings = data.storeSettings || {};
   state.turnstileToken = '';
 
@@ -951,8 +1077,18 @@ async function enterAuthenticatedApp(data, preferredTab = 'kasir') {
 
 async function restoreSession(skipBrandingReload = false) {
   state.authStatus = 'loading';
+  state.isRestoringSession = true;
   try {
     setLoading(true);
+    if (!supabaseClient) {
+      await loadPublicStoreBranding({ deferTurnstile: true });
+    }
+    const tokenRes = await getFreshAccessToken();
+    if (!tokenRes.token) {
+      resetToLoginScreen({ skipBrandingReload });
+      return false;
+    }
+
     let sessionResult = await refreshActiveSession();
     if (sessionResult.status === 'error') {
       await new Promise((r) => setTimeout(r, 500));
@@ -972,12 +1108,14 @@ async function restoreSession(skipBrandingReload = false) {
       showToast('Gagal memeriksa sesi karena gangguan koneksi/server. Muat ulang halaman bila koneksi sudah stabil.', 'warning', 5000);
       return false;
     }
+    await supabaseClient?.auth.signOut({ scope: 'local' }).catch(() => {});
     resetToLoginScreen({ skipBrandingReload });
     return false;
   } catch {
     resetToLoginScreen({ skipBrandingReload, preserveSavedToken: true });
     return false;
   } finally {
+    state.isRestoringSession = false;
     setLoading(false);
   }
 }
@@ -1002,8 +1140,12 @@ async function handlePosLogin(e) {
   const btn = el('btnLoginSubmit');
   btn.disabled = true;
   btn.textContent = 'Memeriksa...';
+  state.isHandlingLoginTransition = true;
   try {
     setLoading(true);
+    if (!supabaseClient) {
+      await loadPublicStoreBranding({ deferTurnstile: true });
+    }
     const data = await apiFetch('/api/login', {
       method: 'POST',
       body: JSON.stringify({
@@ -1012,6 +1154,12 @@ async function handlePosLogin(e) {
         'cf-turnstile-response': turnstileToken,
       }),
     });
+    if (supabaseClient && data?.session?.access_token && data?.session?.refresh_token) {
+      await supabaseClient.auth.setSession({
+        access_token: data.session.access_token,
+        refresh_token: data.session.refresh_token,
+      });
+    }
     recordClientAuthEvent('LOGIN_SUCCESS', {
       username: data.username,
       role: data.role,
@@ -1024,6 +1172,7 @@ async function handlePosLogin(e) {
     resetLoginTurnstile();
     showToast(err.message, 'error');
   } finally {
+    state.isHandlingLoginTransition = false;
     btn.disabled = false;
     btn.textContent = 'Masuk Kasir';
     setLoading(false);
@@ -1055,8 +1204,12 @@ async function handleAdminSetup(e) {
 
   const btn = el('btnAdminSetupSubmit');
   btn.disabled = true;
+  state.isHandlingLoginTransition = true;
   try {
     setLoading(true);
+    if (!supabaseClient) {
+      await loadPublicStoreBranding({ deferTurnstile: true });
+    }
     const data = await apiFetch('/api/setup-admin', {
       method: 'POST',
       body: JSON.stringify({
@@ -1066,6 +1219,12 @@ async function handleAdminSetup(e) {
         'cf-turnstile-response': turnstileToken,
       }),
     });
+    if (supabaseClient && data?.session?.access_token && data?.session?.refresh_token) {
+      await supabaseClient.auth.setSession({
+        access_token: data.session.access_token,
+        refresh_token: data.session.refresh_token,
+      });
+    }
     state.adminSetupStatus = 'exists';
     state.needsAdminSetup = false;
     syncLoginModeForms();
@@ -1076,6 +1235,7 @@ async function handleAdminSetup(e) {
     resetLoginTurnstile();
     showToast(err.message, 'error');
   } finally {
+    state.isHandlingLoginTransition = false;
     btn.disabled = false;
     setLoading(false);
   }
@@ -1089,12 +1249,19 @@ async function logoutPos() {
   });
   if (!ok) return;
   stopQrisPaymentListeners();
+  state.isManualLoggingOut = true;
   try {
     await apiFetch('/api/logout', { method: 'POST' });
   } catch {
     // Tetap bersihkan sesi client meskipun server tidak merespon
   }
+  try {
+    await supabaseClient?.auth.signOut({ scope: 'local' });
+  } catch {
+    // Ignore local signOut errors
+  }
   resetToLoginScreen();
+  state.isManualLoggingOut = false;
   showToast('Anda telah keluar dari sesi kasir.', 'info');
 }
 
@@ -1679,7 +1846,9 @@ async function openQrisCheckoutModal(cartTotals) {
 
     // Mulai SSE real-time listener + fallback polling 1.5 detik
     if (typeof EventSource !== 'undefined') {
-      const tokenParam = state.posToken ? `?token=${encodeURIComponent(state.posToken)}` : '';
+      const fresh = await getFreshAccessToken();
+      const sseToken = fresh.token || state.posToken || '';
+      const tokenParam = sseToken ? `?token=${encodeURIComponent(sseToken)}` : '';
       const es = new EventSource(`/api/qris/stream/${encodeURIComponent(intent.id)}${tokenParam}`, {
         withCredentials: true,
       });
@@ -2632,11 +2801,12 @@ async function downloadLaporanPdf() {
         cache: 'no-store',
         headers: {
           'X-Requested-With': 'XMLHttpRequest',
-          ...(tokenVal ? { 'X-POS-Token': tokenVal } : {}),
+          ...(tokenVal ? { Authorization: `Bearer ${tokenVal}` } : {}),
         },
       });
 
-    let res = await fetchPdf(state.posToken || getSavedPosToken());
+    const initialTok = await getFreshAccessToken();
+    let res = await fetchPdf(initialTok.token);
     if (res.status === 401 && state.authStatus === 'authenticated') {
       recordClientAuthEvent('API_UNAUTHORIZED', {
         endpoint: '/api/laporan/pdf',
@@ -2646,7 +2816,8 @@ async function downloadLaporanPdf() {
       });
       const refreshed = await refreshActiveSession({ force: true });
       if (refreshed.status === 'authenticated') {
-        res = await fetchPdf(state.posToken || getSavedPosToken());
+        const retriedTok = await getFreshAccessToken();
+        res = await fetchPdf(retriedTok.token);
       } else if (refreshed.status === 'error') {
         throw new Error(refreshed.message || 'Gagal memverifikasi sesi karena gangguan server.');
       } else {
@@ -2655,6 +2826,7 @@ async function downloadLaporanPdf() {
           status: 401,
           reason: refreshed.reason || 'SESSION_INVALID',
         });
+        await supabaseClient?.auth.signOut({ scope: 'local' }).catch(() => {});
         resetToLoginScreen({ sessionExpiredNotice: true });
         const err = new Error('Sesi berakhir.');
         err.authRedirected = true;
@@ -3461,27 +3633,27 @@ async function boot() {
   });
 
   window.addEventListener('storage', (e) => {
-    if (e.key !== POS_TOKEN_STORAGE_KEY) return;
+    const sbKey = getSupabaseProjectStorageKey();
+    const isSbAuthKey = sbKey ? e.key === sbKey : Boolean(e.key && /^sb-.*-auth-token$/i.test(e.key));
+    if (!isSbAuthKey) return;
     if (!e.newValue) {
-      if (state.authStatus === 'authenticated' && !getSavedPosToken()) {
+      if (state.authStatus === 'authenticated' && !state.isManualLoggingOut) {
         recordClientAuthEvent('AUTO_LOGOUT_TRIGGERED', {
           reason: 'MULTI_TAB_LOGOUT',
         });
         resetToLoginScreen({ skipBrandingReload: false });
       }
-    } else if (e.newValue !== state.posToken) {
-      state.posToken = e.newValue;
-      if (state.authStatus === 'unauthenticated') {
-        restoreSession(true);
-      }
+    } else if (state.authStatus === 'unauthenticated' && !state.isHandlingLoginTransition) {
+      restoreSession(true);
     }
   });
 
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible' && state.authStatus === 'authenticated') {
       refreshActiveSession()
-        .then((res) => {
+        .then(async (res) => {
           if (res?.status === 'unauthenticated' && state.authStatus === 'authenticated') {
+            await supabaseClient?.auth.signOut({ scope: 'local' }).catch(() => {});
             resetToLoginScreen({ sessionExpiredNotice: true });
           }
         })
@@ -3490,13 +3662,23 @@ async function boot() {
   });
 
   initPwaExperience();
+  cleanupLegacyPosTokenStorage();
   try {
+    const pubRes = await loadPublicStoreBranding({ deferTurnstile: true });
     const isAuthenticated = await restoreSession(true);
     if (!isAuthenticated) {
-      await loadPublicStoreBranding();
+      if (!pubRes?.ok) {
+        showToast(
+          pubRes?.error?.message || 'Gagal terhubung ke server/database. Silakan muat ulang halaman.',
+          'warning',
+          5000
+        );
+      }
+      if (state.turnstileEnabled) {
+        initLoginTurnstile();
+      }
     } else {
       state.adminSetupStatus = 'exists';
-      loadPublicStoreBranding().catch(() => {});
     }
   } finally {
     hideSplashScreen();

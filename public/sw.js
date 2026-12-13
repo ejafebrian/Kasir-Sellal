@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'pos-system-shell-v13';
+const CACHE_VERSION = 'pos-system-shell-v14';
 const PRECACHE_ASSETS = [
   '/',
   '/offline.html',
@@ -9,18 +9,20 @@ const PRECACHE_ASSETS = [
   '/icons/icon-maskable-192.png',
   '/icons/icon-maskable-512.png',
   '/icons/apple-touch-icon.png',
+  '/vendor/supabase.js',
   '/js/app.js',
   '/js/printer.js',
   '/js/receipt.js',
   '/js/utils.js',
 ];
 
-const STATIC_CACHEABLE_PREFIXES = ['/js/', '/icons/'];
+const STATIC_CACHEABLE_PREFIXES = ['/js/', '/icons/', '/vendor/'];
 const STATIC_CACHEABLE_EXACT = new Set([
   '/offline.html',
   '/manifest.webmanifest',
   '/manifest.json',
   '/icon.svg',
+  '/vendor/supabase.js',
 ]);
 
 self.addEventListener('install', (event) => {

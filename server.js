@@ -1,16 +1,17 @@
 import express from 'express';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { getMediaAsset, sanitizePublicStoreSettings, withDbRead, withDbTransaction } from './lib/_db.js';
 import {
-  buildPosSessionCookie,
-  createSessionRecord,
+  createSupabaseAnonClient,
+  formatSettingsRowToApi,
+  getSupabaseAdmin,
+  getSupabaseConfig,
+} from './lib/_supabase.js';
+import {
   getTurnstileConfig,
-  inspectSessionToken,
   normalizeUserRole,
-  parseCookies,
   recordAuthEvent,
-  revokeSessionToken,
+  verifySupabaseSessionRequest,
 } from './lib/_auth.js';
 import loginHandler, { setupAdminHandler } from './lib/login.js';
 import usersHandler from './lib/users.js';
@@ -57,123 +58,30 @@ const wrap = (handler) => async (req, res, next) => {
   }
 };
 
-function isValidCsrfRequest(req) {
-  const xrw = String(req.headers['x-requested-with'] || '').trim().toLowerCase();
-  if (xrw === 'xmlhttprequest') {
-    return true;
-  }
-  const origin = req.headers.origin;
-  const expectedHost = String(req.headers['x-forwarded-host'] || req.headers.host || '')
-    .split(',')[0]
-    .trim()
-    .toLowerCase();
-  if (!origin || !expectedHost) return false;
-  try {
-    const originHost = new URL(origin).host.toLowerCase();
-    return Boolean(originHost) && originHost === expectedHost;
-  } catch {
-    return false;
-  }
-}
-
-async function resolveAuthenticatedSession(req) {
-  const headerToken = typeof req.headers['x-pos-token'] === 'string' ? req.headers['x-pos-token'].trim() : '';
-  const queryToken =
-    req.method === 'GET' &&
-    req.path.startsWith('/api/qris/stream/') &&
-    typeof req.query?.token === 'string'
-      ? req.query.token.trim()
-      : '';
-  const effectiveHeaderToken = headerToken || queryToken;
-  const cookieToken = parseCookies(req.headers.cookie).pos_session || '';
-
-  recordAuthEvent('SESSION_VALIDATION_STARTED', {
-    method: req.method,
-    path: req.path,
-    via: effectiveHeaderToken ? (cookieToken ? 'header+cookie' : 'header') : cookieToken ? 'cookie' : 'none',
-  });
-
-  return withDbRead((db) => {
-    const headerInspection = effectiveHeaderToken ? inspectSessionToken(db, effectiveHeaderToken) : null;
-    if (headerInspection?.ok) {
-      recordAuthEvent('SESSION_VALIDATION_SUCCESS', {
-        method: req.method,
-        path: req.path,
-        username: headerInspection.user.username,
-        role: headerInspection.user.role,
-        via: 'header',
-      });
-      return {
-        ok: true,
-        user: headerInspection.user,
-        session: headerInspection.session,
-        token: effectiveHeaderToken,
-        authenticatedViaCookie: false,
-        storeSettings: sanitizePublicStoreSettings(db.storeSettings),
-      };
-    }
-
-    const cookieInspection = cookieToken ? inspectSessionToken(db, cookieToken) : null;
-    if (cookieInspection?.ok) {
-      recordAuthEvent('SESSION_VALIDATION_SUCCESS', {
-        method: req.method,
-        path: req.path,
-        username: cookieInspection.user.username,
-        role: cookieInspection.user.role,
-        via: 'cookie',
-      });
-      return {
-        ok: true,
-        user: cookieInspection.user,
-        session: cookieInspection.session,
-        token: cookieToken,
-        authenticatedViaCookie: true,
-        storeSettings: sanitizePublicStoreSettings(db.storeSettings),
-      };
-    }
-
-    const failureReason =
-      headerInspection?.reason || cookieInspection?.reason || 'MISSING_TOKEN';
-    recordAuthEvent('SESSION_VALIDATION_FAILED', {
-      method: req.method,
-      path: req.path,
-      reason: failureReason,
-    });
-    return { ok: false, reason: failureReason };
-  });
-}
-
 async function requirePosAuth(req, res, next) {
   try {
-    const resolved = await resolveAuthenticatedSession(req);
+    const resolved = await verifySupabaseSessionRequest(req);
     if (!resolved || !resolved.ok) {
+      const status = Number(resolved?.status) || 401;
       const reason = resolved?.reason || 'MISSING_TOKEN';
       recordAuthEvent('API_UNAUTHORIZED', {
         method: req.method,
         path: req.path,
         reason,
-        status: 401,
+        status,
       });
-      return res.status(401).json({
-        code: 'UNAUTHENTICATED',
+      return res.status(status).json({
+        code: status === 503 ? 'SERVICE_UNAVAILABLE' : 'UNAUTHENTICATED',
         reason,
-        message: 'Silakan login terlebih dahulu untuk mengakses fitur ini.',
+        message:
+          resolved?.message ||
+          (status === 503
+            ? 'Layanan database/autentikasi sementara tidak terjangkau. Silakan coba lagi.'
+            : 'Silakan login terlebih dahulu untuk mengakses fitur ini.'),
       });
     }
-    const isMutating = !['GET', 'HEAD', 'OPTIONS'].includes(req.method.toUpperCase());
-    if (resolved.authenticatedViaCookie && isMutating && !isValidCsrfRequest(req)) {
-      return res.status(403).json({
-        code: 'FORBIDDEN',
-        reason: 'CSRF_CHECK_FAILED',
-        message: 'Permintaan ditolak oleh validasi keamanan (CSRF).',
-      });
-    }
-    req.posUser = {
-      username: resolved.user.username,
-      displayName: resolved.user.displayName,
-      role: normalizeUserRole(resolved.user.role),
-    };
-    req.posToken = resolved.token;
+    req.posUser = resolved.user;
+    req.posAccessToken = resolved.accessToken;
     next();
   } catch (err) {
     next(err);
@@ -197,19 +105,35 @@ function requirePosAdmin(req, res, next) {
 app.get('/api/store-public', async (req, res, next) => {
   try {
     res.setHeader('Cache-Control', 'no-store');
-    const { settings, needsAdminSetup } = await withDbRead((db) => ({
-      settings: db.storeSettings,
-      needsAdminSetup: !db.users.some((u) => normalizeUserRole(u.role) === 'Admin'),
-    }));
-    let logoDataUrl = '';
-    if (settings?.logoAssetId) {
-      const asset = await getMediaAsset(settings.logoAssetId);
-      logoDataUrl = asset?.dataUrl || '';
+    const admin = getSupabaseAdmin();
+
+    const [{ data: settingsRow, error: setErr }, { data: adminRows, error: admErr }] = await Promise.all([
+      admin.from('store_settings').select('*').eq('id', 1).maybeSingle(),
+      admin.from('profiles').select('id').eq('role', 'Admin').limit(1),
+    ]);
+
+    if (setErr || admErr) {
+      const dbErr = new Error('Database Supabase sementara tidak dapat diakses. Data tetap aman, silakan muat ulang.');
+      dbErr.status = 503;
+      throw dbErr;
     }
-    const rawName = String(settings?.storeName || '').trim();
-    const rawSlogan = String(settings?.slogan || '').trim();
+
+    const needsAdminSetup = !Array.isArray(adminRows) || adminRows.length === 0;
+    let logoDataUrl = '';
+    if (settingsRow?.logo_asset_id) {
+      const { data: asset } = await admin
+        .from('media_assets')
+        .select('data_url')
+        .eq('asset_id', settingsRow.logo_asset_id)
+        .maybeSingle();
+      logoDataUrl = asset?.data_url || '';
+    }
+
+    const rawName = String(settingsRow?.store_name || '').trim();
+    const rawSlogan = String(settingsRow?.slogan || '').trim();
     const isDefaultBrand = !rawName || /sellal|kasir\s*pro/i.test(rawName);
     const turnstile = getTurnstileConfig(req);
+    const supaCfg = getSupabaseConfig();
 
     res.json({
       storeName: isDefaultBrand ? 'Sistem Kasir & Manajemen Warung' : rawName,
@@ -221,6 +145,8 @@ app.get('/api/store-public', async (req, res, next) => {
       adminSetupChecked: true,
       turnstileEnabled: turnstile.enabled,
       turnstileSiteKey: turnstile.enabled ? turnstile.siteKey : '',
+      supabaseUrl: supaCfg.url,
+      supabaseAnonKey: supaCfg.anonKey,
     });
   } catch (err) {
     next(err);
@@ -230,73 +156,35 @@ app.get('/api/store-public', async (req, res, next) => {
 app.post('/api/setup-admin', wrap(setupAdminHandler));
 app.post('/api/login', wrap(loginHandler));
 
-async function handleSessionOrRefresh(req, res, forceRefresh = false) {
-  res.setHeader('Cache-Control', 'no-store');
-  if (forceRefresh) {
-    recordAuthEvent('TOKEN_REFRESH_STARTED', { method: req.method, path: req.path });
-  }
-  const resolved = await resolveAuthenticatedSession(req);
-  if (!resolved || !resolved.ok) {
-    const reason = resolved?.reason || 'MISSING_TOKEN';
-    if (forceRefresh) {
-      recordAuthEvent('TOKEN_REFRESH_FAILED', {
-        method: req.method,
-        path: req.path,
-        reason,
-        status: 200,
-      });
-    }
-    return res.json({ authenticated: false, reason });
-  }
-
-  let activeToken = resolved.token;
-  let expiresAt = resolved.session?.exp || null;
-  let renewedFlag = false;
-  if (forceRefresh || resolved.session?.shouldRefresh) {
-    if (!forceRefresh) {
-      recordAuthEvent('TOKEN_REFRESH_STARTED', {
-        method: req.method,
-        path: req.path,
-        username: resolved.user.username,
-      });
-    }
-    const renewed = await withDbTransaction((db) => {
-      const targetUser = db.users.find((u) => u.username === resolved.user.username && u.active);
-      if (!targetUser) return null;
-      return createSessionRecord(db, targetUser.username);
-    });
-    if (renewed) {
-      renewedFlag = true;
-      activeToken = renewed;
-      const verified = await withDbRead((db) => inspectSessionToken(db, renewed));
-      expiresAt = verified?.ok ? verified.session?.exp : expiresAt;
-      recordAuthEvent('TOKEN_REFRESH_SUCCESS', {
-        method: req.method,
-        path: req.path,
-        username: resolved.user.username,
-        role: normalizeUserRole(resolved.user.role),
-        renewed: true,
-      });
-    }
-  }
-
-  res.setHeader('Set-Cookie', buildPosSessionCookie(activeToken, req));
-
-  return res.json({
-    authenticated: true,
-    username: resolved.user.username,
-    displayName: resolved.user.displayName,
-    role: normalizeUserRole(resolved.user.role),
-    posToken: activeToken,
-    expiresAt,
-    renewed: renewedFlag,
-    storeSettings: resolved.storeSettings,
-  });
-}
-
 app.get('/api/session', async (req, res, next) => {
   try {
-    return await handleSessionOrRefresh(req, res, false);
+    res.setHeader('Cache-Control', 'no-store');
+    const resolved = await verifySupabaseSessionRequest(req);
+    if (!resolved || !resolved.ok) {
+      if (resolved?.status === 503) {
+        return res.status(503).json({
+          code: 'SERVICE_UNAVAILABLE',
+          reason: resolved.reason,
+          message: resolved.message || 'Layanan Supabase sementara tidak terjangkau.',
+        });
+      }
+      return res.json({ authenticated: false, reason: resolved?.reason || 'MISSING_TOKEN' });
+    }
+
+    const admin = getSupabaseAdmin();
+    const [{ data: setRow }, { data: sec }] = await Promise.all([
+      admin.from('store_settings').select('*').eq('id', 1).maybeSingle(),
+      admin.from('pos_store_secrets').select('dana_webhook_secret_hash').eq('id', 1).maybeSingle(),
+    ]);
+
+    return res.json({
+      authenticated: true,
+      id: resolved.user.id,
+      username: resolved.user.username,
+      displayName: resolved.user.displayName,
+      role: resolved.user.role,
+      storeSettings: formatSettingsRowToApi(setRow, Boolean(sec?.dana_webhook_secret_hash)),
+    });
   } catch (err) {
     next(err);
   }
@@ -304,34 +192,46 @@ app.get('/api/session', async (req, res, next) => {
 
 app.post('/api/refresh', async (req, res, next) => {
   try {
-    if (!isValidCsrfRequest(req) && !req.headers['x-pos-token']) {
-      return res.status(403).json({ code: 'FORBIDDEN', message: 'Permintaan refresh ditolak oleh validasi keamanan.' });
+    res.setHeader('Cache-Control', 'no-store');
+    const refreshToken = String(req.body?.refresh_token || '').trim();
+    if (!refreshToken) {
+      return res.status(401).json({ authenticated: false, reason: 'MISSING_REFRESH_TOKEN' });
     }
-    return await handleSessionOrRefresh(req, res, true);
+    const anon = createSupabaseAnonClient();
+    const { data, error } = await anon.auth.refreshSession({ refresh_token: refreshToken });
+    if (error || !data?.session) {
+      const status = Number(error?.status) >= 500 ? 503 : 401;
+      return res.status(status).json({
+        authenticated: false,
+        reason: status === 503 ? 'SUPABASE_UNAVAILABLE' : 'REFRESH_FAILED',
+      });
+    }
+    return res.json({
+      authenticated: true,
+      session: {
+        access_token: data.session.access_token,
+        refresh_token: data.session.refresh_token,
+        expires_at: data.session.expires_at,
+      },
+    });
   } catch (err) {
     next(err);
   }
 });
 
-app.post('/api/logout', async (req, res, next) => {
-  try {
-    res.setHeader('Cache-Control', 'no-store');
-    const cookieToken = parseCookies(req.headers.cookie).pos_session || '';
-    const headerToken = typeof req.headers['x-pos-token'] === 'string' ? req.headers['x-pos-token'].trim() : '';
-    if (cookieToken && !headerToken && !isValidCsrfRequest(req)) {
-      return res.status(403).json({ message: 'Permintaan logout ditolak oleh validasi keamanan.' });
+app.post('/api/logout', async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const authHeader = String(req.headers?.authorization || '').trim();
+  const jwt = authHeader.toLowerCase().startsWith('bearer ') ? authHeader.slice(7).trim() : '';
+  if (jwt) {
+    try {
+      const admin = getSupabaseAdmin();
+      await admin.auth.admin.signOut(jwt);
+    } catch {
+      // Ignore if token already expired
     }
-    if (headerToken || cookieToken) {
-      await withDbTransaction((db) => {
-        if (headerToken) revokeSessionToken(db, headerToken);
-        if (cookieToken) revokeSessionToken(db, cookieToken);
-      });
-    }
-    res.setHeader('Set-Cookie', buildPosSessionCookie('', req, 0));
-    return res.json({ ok: true });
-  } catch (err) {
-    next(err);
   }
+  return res.json({ ok: true });
 });
 
 app.all('/api/produk', requirePosAuth, wrap(produkHandler));
@@ -359,6 +259,13 @@ app.post('/api/qris/dana-webhook', wrap(danaWebhookHandler));
 
 app.use('/api', (req, res) => {
   res.status(404).json({ message: 'Endpoint API tidak ditemukan.' });
+});
+
+// Serve Supabase browser bundle locally so PWA offline shell & CSP work without CDN dependency
+app.get('/vendor/supabase.js', (req, res) => {
+  res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+  res.setHeader('Cache-Control', 'public, max-age=86400');
+  res.sendFile(path.join(__dirname, 'node_modules/@supabase/supabase-js/dist/umd/supabase.js'));
 });
 
 const publicDir = path.join(__dirname, 'public');

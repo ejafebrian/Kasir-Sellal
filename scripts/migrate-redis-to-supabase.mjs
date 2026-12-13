@@ -1,6 +1,5 @@
 import crypto from 'crypto';
 import fs from 'fs';
-import { getMediaAsset, isRemoteDbConfigured, withDbRead } from '../lib/_db.js';
 import {
   checkSupabaseSchemaReady,
   getSupabaseAdmin,
@@ -32,35 +31,13 @@ export async function runRedisToSupabaseMigration({ backupPath = '/tmp/redis-bac
     throw new Error(`Skema Supabase belum siap (${schemaStatus.reason}): ${schemaStatus.message || 'Jalankan supabase/schema.sql terlebih dahulu.'}`);
   }
 
-  if (!isRemoteDbConfigured() && !fs.existsSync(backupPath)) {
-    throw new Error('Redis tidak terkonfigurasi dan file backup tidak ditemukan.');
+  if (!fs.existsSync(backupPath)) {
+    throw new Error(`File backup migrasi tidak ditemukan di ${backupPath}.`);
   }
 
-  // 1. Ambil snapshot & pastikan backup tersimpan sebelum menulis ke Supabase
-  let snapshot;
-  let mediaAssets = {};
-
-  if (isRemoteDbConfigured()) {
-    snapshot = await withDbRead((db) => structuredClone(db));
-    const mediaIds = new Set();
-    if (snapshot.storeSettings?.logoAssetId) mediaIds.add(snapshot.storeSettings.logoAssetId);
-    for (const p of snapshot.products || []) {
-      if (p.imageAssetId) mediaIds.add(p.imageAssetId);
-    }
-    for (const id of mediaIds) {
-      const asset = await getMediaAsset(id);
-      if (asset) mediaAssets[id] = asset;
-    }
-    fs.writeFileSync(
-      backupPath,
-      JSON.stringify({ backedUpAt: new Date().toISOString(), source: 'redis:sellal:db:v2', db: snapshot, mediaAssets }, null, 2),
-      { mode: 0o600 }
-    );
-  } else {
-    const parsedBackup = JSON.parse(fs.readFileSync(backupPath, 'utf8'));
-    snapshot = parsedBackup.db;
-    mediaAssets = parsedBackup.mediaAssets || {};
-  }
+  const parsedBackup = JSON.parse(fs.readFileSync(backupPath, 'utf8'));
+  const snapshot = parsedBackup.db;
+  const mediaAssets = parsedBackup.mediaAssets || {};
 
   const admin = getSupabaseAdmin();
 
