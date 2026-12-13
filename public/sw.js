@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'pos-system-shell-v9';
+const CACHE_VERSION = 'pos-system-shell-v10';
 const PRECACHE_ASSETS = [
   '/',
   '/offline.html',
@@ -79,18 +79,15 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // SECURITY & FRESHNESS: Never cache API, auth, session, stock, or transaction endpoints
+  // SECURITY & FRESHNESS: Biarkan request /api/* ditangani langsung oleh browser (cookie/header/SSE utuh)
   if (url.pathname.startsWith('/api/')) {
-    event.respondWith(
-      fetch(new Request(request, { cache: 'no-store' }))
-    );
     return;
   }
 
-  // Navigation requests: Network-First, fall back to offline.html when offline
+  // Navigation requests: Network-First (no-store), fall back to offline.html when offline
   if (request.mode === 'navigate') {
     event.respondWith(
-      fetch(request)
+      fetch(new Request(request, { cache: 'no-store' }))
         .then((networkResponse) => {
           if (networkResponse && networkResponse.ok) {
             const copy = networkResponse.clone();
@@ -111,11 +108,11 @@ self.addEventListener('fetch', (event) => {
   }
 
   // Static app shell assets (/js/*, /icons/*, manifest, svg):
-  // Network-First for JS modules so updates arrive immediately; Cache-First for icons/manifest
+  // Network-First (no-store) for JS modules so updates arrive immediately; Cache-First for icons/manifest
   if (isStaticAssetPath(url.pathname)) {
     if (url.pathname.startsWith('/js/')) {
       event.respondWith(
-        fetch(request)
+        fetch(new Request(request, { cache: 'no-store' }))
           .then((networkResponse) => {
             if (networkResponse && networkResponse.ok) {
               const copy = networkResponse.clone();

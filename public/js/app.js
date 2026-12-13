@@ -16,10 +16,18 @@ const VALID_TABS = new Set(['kasir', 'produk', 'laporan', 'pengaturan']);
 
 function getSavedPosToken() {
   try {
-    return window.localStorage?.getItem(POS_TOKEN_STORAGE_KEY) || null;
+    const ls = window.localStorage?.getItem(POS_TOKEN_STORAGE_KEY);
+    if (ls) return ls;
   } catch {
-    return null;
+    // Ignore localStorage restriction
   }
+  try {
+    const ss = window.sessionStorage?.getItem(POS_TOKEN_STORAGE_KEY);
+    if (ss) return ss;
+  } catch {
+    // Ignore sessionStorage restriction
+  }
+  return null;
 }
 
 function savePosToken(token) {
@@ -27,7 +35,12 @@ function savePosToken(token) {
   try {
     window.localStorage?.setItem(POS_TOKEN_STORAGE_KEY, token);
   } catch {
-    // Ignore storage restriction
+    // Ignore localStorage restriction
+  }
+  try {
+    window.sessionStorage?.setItem(POS_TOKEN_STORAGE_KEY, token);
+  } catch {
+    // Ignore sessionStorage restriction
   }
 }
 
@@ -35,7 +48,12 @@ function clearSavedPosToken() {
   try {
     window.localStorage?.removeItem(POS_TOKEN_STORAGE_KEY);
   } catch {
-    // Ignore storage restriction
+    // Ignore localStorage restriction
+  }
+  try {
+    window.sessionStorage?.removeItem(POS_TOKEN_STORAGE_KEY);
+  } catch {
+    // Ignore sessionStorage restriction
   }
 }
 
@@ -125,6 +143,7 @@ function sanitizeHttpErrorMessage(status, text, parsedJson) {
 }
 
 let activeSessionRefreshPromise = null;
+let lastSessionNoticeAt = 0;
 
 async function refreshActiveSession() {
   if (activeSessionRefreshPromise) return activeSessionRefreshPromise;
@@ -133,6 +152,7 @@ async function refreshActiveSession() {
       const savedToken = state.posToken || getSavedPosToken();
       const res = await fetch('/api/session', {
         credentials: 'same-origin',
+        cache: 'no-store',
         headers: {
           'X-Requested-With': 'XMLHttpRequest',
           ...(savedToken ? { 'X-POS-Token': savedToken } : {}),
@@ -172,6 +192,7 @@ async function apiFetch(url, options = {}, hasRetriedAuth = false) {
   };
   const res = await fetch(url, {
     credentials: 'same-origin',
+    cache: 'no-store',
     ...options,
     headers,
   });
@@ -188,17 +209,22 @@ async function apiFetch(url, options = {}, hasRetriedAuth = false) {
       url.startsWith('/api/setup-admin') ||
       url.startsWith('/api/session') ||
       url.startsWith('/api/logout');
-    if (res.status === 401 && state.posUser && !isAuthRoute) {
-      if (!hasRetriedAuth) {
+    let authRedirected = false;
+    if (res.status === 401 && !isAuthRoute) {
+      if (state.posUser && !hasRetriedAuth) {
         const refreshed = await refreshActiveSession();
         if (refreshed?.authenticated) {
           return apiFetch(url, options, true);
         }
       }
-      resetToLoginScreen();
+      authRedirected = true;
+      if (state.posUser) {
+        resetToLoginScreen({ sessionExpiredNotice: true });
+      }
     }
     const err = new Error(sanitizeHttpErrorMessage(res.status, text, data));
     err.status = res.status;
+    if (authRedirected) err.authRedirected = true;
     throw err;
   }
   if (data === null && text.trim().startsWith('<')) {
@@ -464,30 +490,63 @@ function resetLoginTurnstile() {
   state.turnstileToken = '';
   if (!state.turnstileEnabled) return;
   const container = el('loginTurnstileContainer');
-  const hasWidget =
-    container?.querySelector('iframe') !== null ||
-    container?.querySelector('input[name="cf-turnstile-response"]') !== null;
-  if (window.turnstile && state.turnstileWidgetId != null && hasWidget) {
+  if (window.turnstile && state.turnstileWidgetId != null) {
     try {
-      window.turnstile.reset(state.turnstileWidgetId);
-      return;
+      if (typeof window.turnstile.remove === 'function') {
+        window.turnstile.remove(state.turnstileWidgetId);
+      } else {
+        window.turnstile.reset(state.turnstileWidgetId);
+        return;
+      }
     } catch {
-      // Re-render below if reset failed
+      // Fall through to clean re-render below
     }
   }
   state.turnstileWidgetId = null;
-  if (!state.posUser) {
+  if (container) container.textContent = '';
+  if (!state.posUser && !el('loginPage')?.classList.contains('hidden')) {
     initLoginTurnstile();
   }
 }
 
-function resetToLoginScreen({ skipBrandingReload = false } = {}) {
+function closeAllAppModals() {
+  [
+    'productModal',
+    'userEditModal',
+    'receiptModal',
+    'stockModal',
+    'printerModal',
+    'txDetailModal',
+    'pwaInstallModal',
+    'qrisPaymentModal',
+  ].forEach((mId) => el(mId)?.classList.add('hidden'));
+}
+
+function resetToLoginScreen({ skipBrandingReload = false, sessionExpiredNotice = false } = {}) {
+  stopQrisPaymentListeners();
+  closeAllAppModals();
+
   state.posUser = null;
   state.posToken = null;
+  state.activeTab = 'kasir';
   state.cart = [];
   state.products = [];
   state.laporan = null;
   state.stockLogs = [];
+  state.isCheckingOut = false;
+  state.activeCheckoutClientTxId = null;
+  state.activeQrisIntent = null;
+  state.qrisSettledHandled = false;
+  state.editProductId = null;
+  state.pendingProductImage = null;
+  state.removeProductImage = false;
+  state.pendingLogoImage = null;
+  state.removeLogoImage = false;
+  state.stockAdjustProduct = null;
+  state.editStaffUser = null;
+  state.currentReceiptTx = null;
+  state.currentDetailTx = null;
+  state.turnstileToken = '';
   clearSavedPosToken();
   clearSavedActiveTab();
 
@@ -497,6 +556,17 @@ function resetToLoginScreen({ skipBrandingReload = false } = {}) {
     el('loginPassword').type = 'password';
   }
   if (el('btnTogglePass')) el('btnTogglePass').textContent = 'Lihat';
+  if (el('btnCheckout')) {
+    el('btnCheckout').disabled = false;
+    el('btnCheckout').textContent = 'Bayar & Cetak';
+  }
+  if (el('btnLoginSubmit')) {
+    el('btnLoginSubmit').disabled = false;
+    el('btnLoginSubmit').textContent = 'Masuk Kasir';
+  }
+  if (el('diskon')) el('diskon').value = '0';
+  if (el('bayar')) el('bayar').value = '';
+  if (el('pelanggan')) el('pelanggan').value = '';
 
   renderCart();
   el('app').classList.add('hidden');
@@ -504,12 +574,25 @@ function resetToLoginScreen({ skipBrandingReload = false } = {}) {
   el('loginPage').classList.remove('hidden');
 
   if (!skipBrandingReload) {
-    if (state.turnstileWidgetId != null) {
-      resetLoginTurnstile();
+    if (window.turnstile && state.turnstileWidgetId != null && typeof window.turnstile.remove === 'function') {
+      try {
+        window.turnstile.remove(state.turnstileWidgetId);
+      } catch {
+        // Ignore cleanup error
+      }
+      state.turnstileWidgetId = null;
     }
     loadPublicStoreBranding();
   } else if (state.turnstileEnabled && state.turnstileSiteKey) {
-    initLoginTurnstile();
+    resetLoginTurnstile();
+  }
+
+  if (sessionExpiredNotice) {
+    const now = Date.now();
+    if (now - lastSessionNoticeAt > 3000) {
+      lastSessionNoticeAt = now;
+      showToast('Sesi berakhir. Silakan masuk kembali.', 'warning');
+    }
   }
 }
 
@@ -522,6 +605,7 @@ async function enterAuthenticatedApp(data, preferredTab = 'kasir') {
   state.posToken = data.posToken || state.posToken || getSavedPosToken();
   if (state.posToken) savePosToken(state.posToken);
   state.storeSettings = data.storeSettings || {};
+  state.turnstileToken = '';
 
   el('loginPassword').value = '';
   el('loginPage').classList.add('hidden');
@@ -568,12 +652,21 @@ async function enterAuthenticatedApp(data, preferredTab = 'kasir') {
     ? '📊 Menampilkan laporan keuangan seluruh transaksi toko & semua kasir.'
     : `🧾 Menampilkan laporan keuangan khusus shift akun kasir: ${data.displayName || data.username} (${data.username}).`;
 
-  await Promise.all([applyStoreBranding(), loadProduk(), loadLaporan()]);
-
   const canAccessTab =
     VALID_TABS.has(preferredTab) &&
     (isAdmin || (preferredTab !== 'produk' && preferredTab !== 'pengaturan'));
-  gantiTab(canAccessTab ? preferredTab : 'kasir');
+  const targetTab = canAccessTab ? preferredTab : 'kasir';
+
+  await Promise.all([
+    applyStoreBranding(),
+    loadProduk(isAdmin),
+    targetTab === 'laporan' ? loadLaporan() : Promise.resolve(),
+  ]);
+
+  gantiTab(targetTab, {
+    skipProdukFetch: true,
+    skipLaporanFetch: targetTab === 'laporan',
+  });
 }
 
 async function restoreSession(skipBrandingReload = false) {
@@ -605,7 +698,7 @@ async function handlePosLogin(e) {
     return;
   }
 
-  const hiddenInput = el('loginForm')?.querySelector('input[name="cf-turnstile-response"]');
+  const hiddenInput = el('loginPage')?.querySelector('input[name="cf-turnstile-response"]');
   const turnstileToken = state.turnstileToken || hiddenInput?.value || '';
   if (state.turnstileEnabled && !turnstileToken) {
     showToast('Silakan selesaikan verifikasi keamanan terlebih dahulu.', 'warning');
@@ -706,7 +799,7 @@ async function logoutPos() {
 }
 
 // --- NAVIGATION (FULL-WIDTH ADMIN WORKSPACE WHEN NOT ON KASIR) ---
-function gantiTab(tab) {
+function gantiTab(tab, { skipProdukFetch = false, skipLaporanFetch = false } = {}) {
   if ((tab === 'produk' || tab === 'pengaturan') && state.posUser?.role !== 'Admin') {
     showToast('Akses ditolak: fitur ini khusus Admin.', 'error');
     return;
@@ -730,10 +823,10 @@ function gantiTab(tab) {
   renderCart();
 
   if (tab === 'produk') {
-    loadProduk(true);
+    if (!skipProdukFetch) loadProduk(true);
     loadStockLogs();
   } else if (tab === 'laporan') {
-    loadLaporan();
+    if (!skipLaporanFetch) loadLaporan();
   } else if (tab === 'pengaturan') {
     populateSettingsForm();
     loadUsers();
@@ -821,7 +914,9 @@ async function loadProduk(forceAll = false) {
       if (state.posUser?.role === 'Admin') renderAdminProductsTable();
     }
   } catch (err) {
-    showToast(err.message, 'error');
+    if (!err?.authRedirected && state.posUser) {
+      showToast(err.message, 'error');
+    }
   } finally {
     setLoading(false);
   }
@@ -1802,7 +1897,9 @@ async function loadStockLogs() {
     state.stockLogs = Array.isArray(logs) ? logs : [];
     renderStockLogsTable();
   } catch (err) {
-    showToast(err.message, 'error');
+    if (!err?.authRedirected && state.posUser) {
+      showToast(err.message, 'error');
+    }
   }
 }
 
@@ -1896,7 +1993,9 @@ async function loadLaporan() {
       renderLowStockReportTable(d.lowStockProducts || []);
     }
   } catch (err) {
-    showToast(err.message, 'error');
+    if (!err?.authRedirected && state.posUser) {
+      showToast(err.message, 'error');
+    }
   } finally {
     setLoading(false);
   }
@@ -2236,7 +2335,10 @@ async function downloadLaporanPdf() {
       if (refreshed?.authenticated) {
         res = await fetchPdf(state.posToken || getSavedPosToken());
       } else {
-        resetToLoginScreen();
+        resetToLoginScreen({ sessionExpiredNotice: true });
+        const err = new Error('Sesi berakhir.');
+        err.authRedirected = true;
+        throw err;
       }
     }
 
@@ -2270,7 +2372,9 @@ async function downloadLaporanPdf() {
     setTimeout(() => URL.revokeObjectURL(blobUrl), 1500);
     showToast('Laporan keuangan PDF berhasil diunduh!', 'success');
   } catch (err) {
-    showToast(err.message || 'Gagal mengunduh laporan PDF.', 'error');
+    if (!err?.authRedirected && state.posUser) {
+      showToast(err.message || 'Gagal mengunduh laporan PDF.', 'error');
+    }
   } finally {
     if (btn) {
       btn.disabled = false;
@@ -2666,7 +2770,9 @@ async function loadUsers() {
     table.appendChild(tbody);
     container.appendChild(table);
   } catch (err) {
-    showToast(err.message, 'error');
+    if (!err?.authRedirected && state.posUser) {
+      showToast(err.message, 'error');
+    }
   }
 }
 
@@ -3035,10 +3141,11 @@ async function boot() {
 
   initPwaExperience();
   try {
-    const publicBrandingPromise = loadPublicStoreBranding();
     const isAuthenticated = await restoreSession(true);
     if (!isAuthenticated) {
-      await publicBrandingPromise;
+      await loadPublicStoreBranding();
+    } else {
+      loadPublicStoreBranding().catch(() => {});
     }
   } finally {
     hideSplashScreen();
