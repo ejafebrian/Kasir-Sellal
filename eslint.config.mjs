@@ -45,6 +45,7 @@ export default [
         Image: 'readonly',
         FileReader: 'readonly',
         EventSource: 'readonly',
+        DOMParser: 'readonly',
         TextEncoder: 'readonly',
         requestAnimationFrame: 'readonly',
         setTimeout: 'readonly',

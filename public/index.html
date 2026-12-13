@@ -14,6 +14,11 @@
   <link rel="icon" type="image/svg+xml" href="/icon.svg">
   <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png">
   <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png">
+  <link rel="preload" href="/vendor/supabase.js" as="script">
+  <link rel="modulepreload" href="/js/app.js">
+  <link rel="modulepreload" href="/js/utils.js">
+  <link rel="modulepreload" href="/js/receipt.js">
+  <link rel="modulepreload" href="/js/printer.js">
   <link rel="preconnect" href="https://challenges.cloudflare.com" crossorigin>
   <style>
     :root {
@@ -1229,7 +1234,7 @@
 </head>
 <body>
   <div id="pwaSplashScreen" class="pwa-splash" role="status" aria-label="Memuat POS System">
-    <img src="/icons/icon-192.png" alt="POS System" class="pwa-splash-icon">
+    <img src="/icons/icon-192.png" alt="POS System" class="pwa-splash-icon" width="96" height="96" decoding="async">
     <div class="pwa-splash-title">POS System</div>
     <div class="pwa-splash-sub">Memuat aplikasi kasir...</div>
     <div class="pwa-splash-loader"></div>
@@ -1398,7 +1403,7 @@
 
         <!-- PANEL LAPORAN (FULL WIDTH SPACIOUS UX) -->
         <div id="panelLaporan" class="hidden">
-          <div id="laporanScopeBanner" class="alert-banner info" style="margin-bottom: 12px;">
+          <div class="alert-banner info" style="margin-bottom: 12px;">
             <span id="laporanScopeNote">Ringkasan laporan keuangan penjualan.</span>
           </div>
 
@@ -1484,7 +1489,7 @@
                     <label for="setLogoFile">Upload Logo Toko (PNG/JPG/WebP)</label>
                     <input id="setLogoFile" type="file" accept="image/png,image/jpeg,image/webp">
                   </div>
-                  <div id="setLogoPreviewWrap" class="full img-preview-box">
+                  <div class="full img-preview-box">
                     <img id="setLogoPreview" alt="Preview logo toko">
                     <div style="flex: 1; font-size: 12.5px;">
                       <b>Logo Toko &amp; Struk</b>
@@ -1565,13 +1570,13 @@
                     </select>
                   </div>
                   <div class="full">
-                    <button id="btnAddUser" type="submit" class="btn-red">+ Tambah Akun</button>
+                    <button type="submit" class="btn-red">+ Tambah Akun</button>
                   </div>
                 </form>
                 <div id="tabelUsers" class="table-wrap"></div>
               </div>
 
-              <div id="pwaSettingsCard" class="subcard">
+              <div class="subcard">
                 <h4 style="margin: 0 0 8px;">E. Aplikasi Mobile &amp; Desktop (PWA)</h4>
                 <p id="pwaSettingsStatus" style="margin: 0 0 10px; font-size: 13px; color: #374151;">Memeriksa status instalasi...</p>
                 <div class="flex flex-wrap">
@@ -1984,7 +1989,7 @@
     </div>
   </div>
 
-  <script src="/vendor/supabase.js"></script>
+  <script defer src="/vendor/supabase.js"></script>
   <script type="module" src="/js/app.js"></script>
 </body>
 </html>

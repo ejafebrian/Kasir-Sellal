@@ -7,55 +7,24 @@ import {
   compressImageFile,
   safeImageDataUrl,
 } from './utils.js';
-import { renderReceiptElement, DEFAULT_SELLAL_LOGO_SVG } from './receipt.js';
+import { renderReceiptElement, DEFAULT_SELLAL_LOGO_SVG, appendSvgMarkupSafe } from './receipt.js';
 import { printerService } from './printer.js';
 
 const POS_TAB_STORAGE_KEY = 'sellal_active_tab';
 const LEGACY_POS_TOKEN_KEY = 'sellal_pos_token';
-const POS_AUTH_DEBUG_STORAGE_KEY = 'sellal_auth_debug';
 const POS_SW_RELOAD_GUARD_KEY = 'sellal_sw_reloaded_at';
 const VALID_TABS = new Set(['kasir', 'produk', 'laporan', 'pengaturan']);
-const CLIENT_AUTH_LOG_MAX = 50;
 
 let supabaseClient = null;
 let supabaseConfig = { url: '', anonKey: '' };
 let supabaseAuthSubscription = null;
 
-function isClientAuthDebugEnabled() {
-  if (window.__POS_AUTH_DEBUG__ === true) return true;
-  try {
-    if (window.localStorage?.getItem(POS_AUTH_DEBUG_STORAGE_KEY) === '1') return true;
-  } catch {
-    // Ignore storage restriction
-  }
-  try {
-    return new URLSearchParams(window.location.search).get('authDebug') === '1';
-  } catch {
-    return false;
-  }
-}
-
-function recordClientAuthEvent(event, meta = {}) {
-  const safe = {
-    ts: new Date().toISOString(),
-    event: String(event || 'UNKNOWN'),
+function debounce(fn, delayMs = 120) {
+  let timer = null;
+  return (...args) => {
+    clearTimeout(timer);
+    timer = setTimeout(() => fn(...args), delayMs);
   };
-  for (const key of ['endpoint', 'method', 'status', 'reason', 'role', 'username', 'authStatus']) {
-    if (meta[key] !== undefined && meta[key] !== null && meta[key] !== '') {
-      safe[key] = meta[key];
-    }
-  }
-  if (!Array.isArray(window.__POS_AUTH_LOG__)) {
-    window.__POS_AUTH_LOG__ = [];
-  }
-  window.__POS_AUTH_LOG__.push(safe);
-  if (window.__POS_AUTH_LOG__.length > CLIENT_AUTH_LOG_MAX) {
-    window.__POS_AUTH_LOG__.splice(0, window.__POS_AUTH_LOG__.length - CLIENT_AUTH_LOG_MAX);
-  }
-  if (isClientAuthDebugEnabled()) {
-    console.info('[POS_AUTH_CLIENT]', safe);
-  }
-  return safe;
 }
 
 function cleanupLegacyPosTokenStorage() {
@@ -115,7 +84,6 @@ function ensureSupabaseClient(url, anonKey) {
     } else if (event === 'SIGNED_OUT') {
       state.posToken = null;
       if (state.authStatus === 'authenticated' && !state.isManualLoggingOut && !state.isRestoringSession) {
-        recordClientAuthEvent('AUTO_LOGOUT_TRIGGERED', { reason: 'SUPABASE_SIGNED_OUT' });
         resetToLoginScreen({ skipBrandingReload: false, sessionExpiredNotice: false });
       }
     }
@@ -273,10 +241,6 @@ async function refreshActiveSession({ force = false } = {}) {
   if (activeSessionRefreshPromise) return activeSessionRefreshPromise;
   activeSessionRefreshPromise = (async () => {
     const endpoint = '/api/session';
-    recordClientAuthEvent(force ? 'TOKEN_REFRESH_STARTED' : 'SESSION_VALIDATION_STARTED', {
-      endpoint,
-      authStatus: state.authStatus,
-    });
     try {
       const tokenRes = await getFreshAccessToken({ forceRefresh: force });
       if (force && tokenRes.isTransientError) {
@@ -288,11 +252,6 @@ async function refreshActiveSession({ force = false } = {}) {
       }
       const activeToken = tokenRes.token;
       if (!activeToken) {
-        recordClientAuthEvent(force ? 'TOKEN_REFRESH_FAILED' : 'SESSION_VALIDATION_FAILED', {
-          endpoint,
-          status: 401,
-          reason: 'MISSING_TOKEN',
-        });
         return { status: 'unauthenticated', reason: 'MISSING_TOKEN' };
       }
 
@@ -333,19 +292,9 @@ async function refreshActiveSession({ force = false } = {}) {
       }
 
       if (res.status === 401) {
-        recordClientAuthEvent(force ? 'TOKEN_REFRESH_FAILED' : 'SESSION_VALIDATION_FAILED', {
-          endpoint,
-          status: 401,
-          reason: data?.reason || 'HTTP_401',
-        });
         return { status: 'unauthenticated', reason: data?.reason || 'HTTP_401' };
       }
       if (!res.ok) {
-        recordClientAuthEvent(force ? 'TOKEN_REFRESH_FAILED' : 'SESSION_VALIDATION_FAILED', {
-          endpoint,
-          status: res.status,
-          reason: `HTTP_${res.status}`,
-        });
         return {
           status: 'error',
           httpStatus: res.status,
@@ -362,27 +311,11 @@ async function refreshActiveSession({ force = false } = {}) {
           role: canonicalRole,
         };
         if (data.storeSettings) state.storeSettings = data.storeSettings;
-        recordClientAuthEvent(force ? 'TOKEN_REFRESH_SUCCESS' : 'SESSION_VALIDATION_SUCCESS', {
-          endpoint,
-          status: 200,
-          username: data.username,
-          role: canonicalRole,
-        });
         return { status: 'authenticated', data: { ...data, role: canonicalRole } };
       }
 
-      recordClientAuthEvent(force ? 'TOKEN_REFRESH_FAILED' : 'SESSION_VALIDATION_FAILED', {
-        endpoint,
-        status: 200,
-        reason: data?.reason || 'UNAUTHENTICATED',
-      });
       return { status: 'unauthenticated', reason: data?.reason || 'UNAUTHENTICATED' };
     } catch {
-      recordClientAuthEvent(force ? 'TOKEN_REFRESH_FAILED' : 'SESSION_VALIDATION_FAILED', {
-        endpoint,
-        status: 0,
-        reason: 'NETWORK_ERROR',
-      });
       return {
         status: 'error',
         httpStatus: 0,
@@ -444,13 +377,6 @@ async function apiFetch(url, options = {}, hasRetriedAuth = false) {
 
     let authRedirected = false;
     if (res.status === 401 && !isAuthRoute) {
-      recordClientAuthEvent('API_UNAUTHORIZED', {
-        endpoint: url,
-        method: options.method || 'GET',
-        status: 401,
-        reason: data?.reason || 'UNAUTHENTICATED',
-        authStatus: state.authStatus,
-      });
       if (state.authStatus === 'authenticated' && !hasRetriedAuth) {
         const refreshed = await refreshActiveSession({ force: true });
         if (refreshed.status === 'authenticated') {
@@ -465,11 +391,6 @@ async function apiFetch(url, options = {}, hasRetriedAuth = false) {
       }
       authRedirected = true;
       if (state.posUser || state.authStatus === 'authenticated') {
-        recordClientAuthEvent('AUTO_LOGOUT_TRIGGERED', {
-          endpoint: url,
-          status: 401,
-          reason: data?.reason || 'SESSION_INVALID',
-        });
         await supabaseClient?.auth.signOut({ scope: 'local' }).catch(() => {});
         resetToLoginScreen({ sessionExpiredNotice: true });
       }
@@ -526,7 +447,7 @@ function renderBrandLogoInto(container, dataUrl, fallbackSvg = DEFAULT_SELLAL_LO
     img.alt = altText;
     container.appendChild(img);
   } else {
-    container.innerHTML = fallbackSvg;
+    appendSvgMarkupSafe(container, fallbackSvg);
   }
 }
 
@@ -542,7 +463,7 @@ function getSafeLoginBrand(storeName, slogan) {
   };
 }
 
-async function applyStoreBranding() {
+function applyStoreBranding() {
   const s = state.storeSettings || {};
   el('headerStoreName').textContent = s.storeName || 'SELLAL';
   el('headerStoreSlogan').textContent = s.slogan || 'Fried Chicken & Ayam Geprek';
@@ -550,14 +471,29 @@ async function applyStoreBranding() {
   el('loginStoreTitle').textContent = loginBrand.title;
   el('loginStoreSlogan').textContent = loginBrand.slogan;
 
+  const renderNow = (logoUrl) => {
+    renderBrandLogoInto(el('headerLogoWrap'), logoUrl, DEFAULT_SELLAL_LOGO_SVG, s.storeName || 'Logo Toko');
+    renderBrandLogoInto(el('loginLogoBox'), logoUrl, DEFAULT_LOGIN_LOGO_SVG, loginBrand.title);
+  };
+
   if (s.logoAssetId && state.posUser) {
-    state.logoDataUrl = await loadMediaAsset(s.logoAssetId);
+    if (state.mediaCache.has(s.logoAssetId)) {
+      state.logoDataUrl = state.mediaCache.get(s.logoAssetId) || '';
+      renderNow(state.logoDataUrl);
+    } else {
+      renderNow(state.logoDataUrl || '');
+      loadMediaAsset(s.logoAssetId).then((loaded) => {
+        if (loaded && loaded !== state.logoDataUrl && state.posUser) {
+          state.logoDataUrl = loaded;
+          renderNow(loaded);
+        }
+      });
+    }
   } else if (!s.logoAssetId) {
     state.logoDataUrl = '';
+    renderNow('');
   }
 
-  renderBrandLogoInto(el('headerLogoWrap'), state.logoDataUrl, DEFAULT_SELLAL_LOGO_SVG, s.storeName || 'Logo Toko');
-  renderBrandLogoInto(el('loginLogoBox'), state.logoDataUrl, DEFAULT_LOGIN_LOGO_SVG, loginBrand.title);
   el('printerModalPaper').textContent = s.paperWidth === '80mm' ? '80 mm' : '58 mm';
 }
 
@@ -585,13 +521,19 @@ async function loadPublicStoreBranding({ deferTurnstile = false } = {}) {
       }
       syncLoginModeForms();
 
+      const safeLogo = safeImageDataUrl(pub.logoDataUrl);
+      if (safeLogo) {
+        state.logoDataUrl = safeLogo;
+        if (pub.logoAssetId) {
+          state.mediaCache.set(pub.logoAssetId, safeLogo);
+        }
+      }
+
       if (!state.posUser) {
         const loginBrand = getSafeLoginBrand(pub.storeName, pub.slogan);
         el('loginStoreTitle').textContent = loginBrand.title;
         el('loginStoreSlogan').textContent = loginBrand.slogan;
-        const safeLogo = safeImageDataUrl(pub.logoDataUrl);
         if (safeLogo) {
-          state.logoDataUrl = safeLogo;
           renderBrandLogoInto(el('loginLogoBox'), safeLogo, DEFAULT_LOGIN_LOGO_SVG, loginBrand.title);
         }
         if (!deferTurnstile) {
@@ -1063,8 +1005,8 @@ async function enterAuthenticatedApp(data, preferredTab = 'kasir') {
     (isAdmin || (preferredTab !== 'produk' && preferredTab !== 'pengaturan'));
   const targetTab = canAccessTab ? preferredTab : 'kasir';
 
+  applyStoreBranding();
   await Promise.all([
-    applyStoreBranding(),
     loadProduk(isAdmin),
     targetTab === 'laporan' ? loadLaporan() : Promise.resolve(),
   ]);
@@ -1095,10 +1037,6 @@ async function restoreSession(skipBrandingReload = false) {
       sessionResult = await refreshActiveSession();
     }
     if (sessionResult.status === 'authenticated') {
-      recordClientAuthEvent('SESSION_RESTORED', {
-        username: sessionResult.data?.username,
-        role: sessionResult.data?.role,
-      });
       const savedTab = getSavedActiveTab();
       await enterAuthenticatedApp(sessionResult.data, savedTab);
       return true;
@@ -1160,10 +1098,6 @@ async function handlePosLogin(e) {
         refresh_token: data.session.refresh_token,
       });
     }
-    recordClientAuthEvent('LOGIN_SUCCESS', {
-      username: data.username,
-      role: data.role,
-    });
     el('loginUsername').value = '';
     el('loginPassword').value = '';
     await enterAuthenticatedApp(data, 'kasir');
@@ -1379,9 +1313,15 @@ async function loadProduk(forceAll = false) {
       ...new Set(state.products.map((p) => p.imageAssetId).filter((id) => id && !state.mediaCache.has(id))),
     ];
     if (uncachedAssetIds.length > 0) {
-      await Promise.all(uncachedAssetIds.map((id) => loadMediaAsset(id)));
-      renderKasirGrid();
-      if (admin) renderAdminProductsTable();
+      // Load product thumbnails asynchronously so the POS grid & splash screen render immediately
+      Promise.all(uncachedAssetIds.map((id) => loadMediaAsset(id)))
+        .then((results) => {
+          if (results.some(Boolean) && state.authStatus === 'authenticated') {
+            renderKasirGrid();
+            if (admin) renderAdminProductsTable();
+          }
+        })
+        .catch(() => {});
     }
   } catch (err) {
     if (!err?.authRedirected && state.authStatus === 'authenticated') {
@@ -2808,12 +2748,6 @@ async function downloadLaporanPdf() {
     const initialTok = await getFreshAccessToken();
     let res = await fetchPdf(initialTok.token);
     if (res.status === 401 && state.authStatus === 'authenticated') {
-      recordClientAuthEvent('API_UNAUTHORIZED', {
-        endpoint: '/api/laporan/pdf',
-        method: 'GET',
-        status: 401,
-        authStatus: state.authStatus,
-      });
       const refreshed = await refreshActiveSession({ force: true });
       if (refreshed.status === 'authenticated') {
         const retriedTok = await getFreshAccessToken();
@@ -2821,11 +2755,6 @@ async function downloadLaporanPdf() {
       } else if (refreshed.status === 'error') {
         throw new Error(refreshed.message || 'Gagal memverifikasi sesi karena gangguan server.');
       } else {
-        recordClientAuthEvent('AUTO_LOGOUT_TRIGGERED', {
-          endpoint: '/api/laporan/pdf',
-          status: 401,
-          reason: refreshed.reason || 'SESSION_INVALID',
-        });
         await supabaseClient?.auth.signOut({ scope: 'local' }).catch(() => {});
         resetToLoginScreen({ sessionExpiredNotice: true });
         const err = new Error('Sesi berakhir.');
@@ -2918,8 +2847,8 @@ function syncDanaWebhookUi(settings = state.storeSettings || {}) {
   }
   const statusEl = el('danaWebhookStatusText');
   if (statusEl) {
-    if (settings.danaWebhookConfiguredByEnv) {
-      statusEl.textContent = '✅ Aktif via variabel server (DANA_WEBHOOK_SECRET).';
+    if (settings.danaWebhookConfiguredByServer) {
+      statusEl.textContent = '✅ Aktif melalui konfigurasi server.';
     } else if (settings.hasDanaWebhookSecret) {
       statusEl.textContent = '✅ Token webhook DANA aktif tersimpan di toko.';
     } else {
@@ -3176,7 +3105,7 @@ async function handleSaveSettings(e) {
     state.pendingLogoImage = null;
     state.removeLogoImage = false;
     syncDanaWebhookUi(state.storeSettings);
-    await applyStoreBranding();
+    applyStoreBranding();
     showToast('Pengaturan toko & QRIS berhasil disimpan permanen!', 'success');
   } catch (err) {
     showToast(err.message, 'error');
@@ -3346,7 +3275,7 @@ async function boot() {
   el('tabLaporan').addEventListener('click', () => gantiTab('laporan'));
   el('tabPengaturan').addEventListener('click', () => gantiTab('pengaturan'));
 
-  el('cari').addEventListener('input', renderKasirGrid);
+  el('cari').addEventListener('input', debounce(renderKasirGrid, 120));
   el('kategori').addEventListener('change', renderKasirGrid);
   el('diskon').addEventListener('input', renderCart);
   el('bayar').addEventListener('input', renderCart);
@@ -3389,7 +3318,7 @@ async function boot() {
   el('btnCloseProductModal').addEventListener('click', () => el('productModal').classList.add('hidden'));
   el('btnCancelProductModal').addEventListener('click', () => el('productModal').classList.add('hidden'));
   el('produkForm').addEventListener('submit', handleSaveProduct);
-  el('cariAdminProduk').addEventListener('input', renderAdminProductsTable);
+  el('cariAdminProduk').addEventListener('input', debounce(renderAdminProductsTable, 120));
   el('filterAdminKat').addEventListener('change', renderAdminProductsTable);
 
   el('pFoto').addEventListener('change', async (e) => {
@@ -3638,9 +3567,6 @@ async function boot() {
     if (!isSbAuthKey) return;
     if (!e.newValue) {
       if (state.authStatus === 'authenticated' && !state.isManualLoggingOut) {
-        recordClientAuthEvent('AUTO_LOGOUT_TRIGGERED', {
-          reason: 'MULTI_TAB_LOGOUT',
-        });
         resetToLoginScreen({ skipBrandingReload: false });
       }
     } else if (state.authStatus === 'unauthenticated' && !state.isHandlingLoginTransition) {

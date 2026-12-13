@@ -26,6 +26,19 @@ function makeDivider() {
   return hr;
 }
 
+export function appendSvgMarkupSafe(container, svgMarkup) {
+  if (!container || !svgMarkup) return;
+  try {
+    const doc = new DOMParser().parseFromString(svgMarkup, 'image/svg+xml');
+    const svgEl = doc?.documentElement;
+    if (svgEl && svgEl.nodeName.toLowerCase() === 'svg') {
+      container.appendChild(document.importNode(svgEl, true));
+    }
+  } catch {
+    // Ignore malformed SVG fallback
+  }
+}
+
 export function renderReceiptElement(tx, settings = {}, logoDataUrl = '') {
   const widthMode = settings.paperWidth === '80mm' ? '80mm' : '58mm';
   const root = document.createElement('div');
@@ -46,7 +59,7 @@ export function renderReceiptElement(tx, settings = {}, logoDataUrl = '') {
       img.className = 'rcpt-logo-img';
       logoWrap.appendChild(img);
     } else {
-      logoWrap.innerHTML = DEFAULT_SELLAL_LOGO_SVG;
+      appendSvgMarkupSafe(logoWrap, DEFAULT_SELLAL_LOGO_SVG);
     }
     header.appendChild(logoWrap);
   }
