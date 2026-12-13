@@ -84,6 +84,7 @@ function clearSavedActiveTab() {
 }
 
 const state = {
+  authStatus: 'loading', // 'loading' | 'authenticated' | 'unauthenticated'
   activeTab: 'kasir',
   posUser: null,
   posToken: getSavedPosToken(),
@@ -122,6 +123,10 @@ const state = {
   manualSwUpdateRequested: false,
 };
 
+function isAdminUser(user = state.posUser) {
+  return String(user?.role || '').trim().toLowerCase() === 'admin';
+}
+
 const el = (id) => document.getElementById(id);
 
 function setLoading(active) {
@@ -145,12 +150,14 @@ function sanitizeHttpErrorMessage(status, text, parsedJson) {
 let activeSessionRefreshPromise = null;
 let lastSessionNoticeAt = 0;
 
-async function refreshActiveSession() {
+async function refreshActiveSession({ force = false } = {}) {
   if (activeSessionRefreshPromise) return activeSessionRefreshPromise;
   activeSessionRefreshPromise = (async () => {
     try {
       const savedToken = state.posToken || getSavedPosToken();
-      const res = await fetch('/api/session', {
+      const endpoint = force ? '/api/refresh' : '/api/session';
+      const res = await fetch(endpoint, {
+        method: force ? 'POST' : 'GET',
         credentials: 'same-origin',
         cache: 'no-store',
         headers: {
@@ -158,23 +165,38 @@ async function refreshActiveSession() {
           ...(savedToken ? { 'X-POS-Token': savedToken } : {}),
         },
       });
-      if (!res.ok) return null;
+      if (res.status === 401) {
+        clearSavedPosToken();
+        return { status: 'unauthenticated' };
+      }
+      if (!res.ok) {
+        return {
+          status: 'error',
+          httpStatus: res.status,
+          message: `Gangguan server (${res.status}) saat memeriksa sesi.`,
+        };
+      }
       const data = await res.json();
       if (data && data.authenticated) {
+        const canonicalRole = isAdminUser(data) ? 'Admin' : 'Kasir';
         state.posUser = {
           username: data.username,
           displayName: data.displayName,
-          role: data.role,
+          role: canonicalRole,
         };
         state.posToken = data.posToken || savedToken || null;
         if (state.posToken) savePosToken(state.posToken);
         if (data.storeSettings) state.storeSettings = data.storeSettings;
-        return data;
+        return { status: 'authenticated', data: { ...data, role: canonicalRole } };
       }
       clearSavedPosToken();
-      return null;
+      return { status: 'unauthenticated' };
     } catch {
-      return null;
+      return {
+        status: 'error',
+        httpStatus: 0,
+        message: 'Gangguan koneksi internet/server.',
+      };
     } finally {
       activeSessionRefreshPromise = null;
     }
@@ -190,12 +212,22 @@ async function apiFetch(url, options = {}, hasRetriedAuth = false) {
     ...(activeToken ? { 'X-POS-Token': activeToken } : {}),
     ...(options.headers || {}),
   };
-  const res = await fetch(url, {
-    credentials: 'same-origin',
-    cache: 'no-store',
-    ...options,
-    headers,
-  });
+
+  let res;
+  try {
+    res = await fetch(url, {
+      credentials: 'same-origin',
+      cache: 'no-store',
+      ...options,
+      headers,
+    });
+  } catch {
+    const netErr = new Error('Gangguan koneksi internet atau server tidak terjangkau. Periksa koneksi Anda.');
+    netErr.status = 0;
+    netErr.isNetworkError = true;
+    throw netErr;
+  }
+
   const text = await res.text();
   let data = null;
   try {
@@ -203,30 +235,43 @@ async function apiFetch(url, options = {}, hasRetriedAuth = false) {
   } catch {
     data = null;
   }
+
   if (!res.ok) {
     const isAuthRoute =
       url.startsWith('/api/login') ||
       url.startsWith('/api/setup-admin') ||
       url.startsWith('/api/session') ||
+      url.startsWith('/api/refresh') ||
       url.startsWith('/api/logout');
+
     let authRedirected = false;
     if (res.status === 401 && !isAuthRoute) {
-      if (state.posUser && !hasRetriedAuth) {
-        const refreshed = await refreshActiveSession();
-        if (refreshed?.authenticated) {
+      if (state.authStatus === 'authenticated' && !hasRetriedAuth) {
+        const refreshed = await refreshActiveSession({ force: true });
+        if (refreshed.status === 'authenticated') {
           return apiFetch(url, options, true);
+        }
+        if (refreshed.status === 'error') {
+          const srvErr = new Error(refreshed.message || 'Gagal memverifikasi sesi karena gangguan server.');
+          srvErr.status = refreshed.httpStatus || 503;
+          srvErr.isServerError = true;
+          throw srvErr;
         }
       }
       authRedirected = true;
-      if (state.posUser) {
+      if (state.posUser || state.authStatus === 'authenticated') {
         resetToLoginScreen({ sessionExpiredNotice: true });
       }
     }
+
     const err = new Error(sanitizeHttpErrorMessage(res.status, text, data));
     err.status = res.status;
+    if (res.status === 403) err.isForbidden = true;
+    if (res.status >= 500) err.isServerError = true;
     if (authRedirected) err.authRedirected = true;
     throw err;
   }
+
   if (data === null && text.trim().startsWith('<')) {
     throw new Error('Respon server tidak valid (HTML diterima bukan JSON).');
   }
@@ -522,12 +567,17 @@ function closeAllAppModals() {
   ].forEach((mId) => el(mId)?.classList.add('hidden'));
 }
 
-function resetToLoginScreen({ skipBrandingReload = false, sessionExpiredNotice = false } = {}) {
+function resetToLoginScreen({
+  skipBrandingReload = false,
+  sessionExpiredNotice = false,
+  preserveSavedToken = false,
+} = {}) {
   stopQrisPaymentListeners();
   closeAllAppModals();
 
+  state.authStatus = 'unauthenticated';
   state.posUser = null;
-  state.posToken = null;
+  state.posToken = preserveSavedToken ? getSavedPosToken() : null;
   state.activeTab = 'kasir';
   state.cart = [];
   state.products = [];
@@ -547,8 +597,10 @@ function resetToLoginScreen({ skipBrandingReload = false, sessionExpiredNotice =
   state.currentReceiptTx = null;
   state.currentDetailTx = null;
   state.turnstileToken = '';
-  clearSavedPosToken();
-  clearSavedActiveTab();
+  if (!preserveSavedToken) {
+    clearSavedPosToken();
+    clearSavedActiveTab();
+  }
 
   if (el('loginUsername')) el('loginUsername').value = '';
   if (el('loginPassword')) {
@@ -591,16 +643,18 @@ function resetToLoginScreen({ skipBrandingReload = false, sessionExpiredNotice =
     const now = Date.now();
     if (now - lastSessionNoticeAt > 3000) {
       lastSessionNoticeAt = now;
-      showToast('Sesi berakhir. Silakan masuk kembali.', 'warning');
+      showToast('Sesi login telah berakhir. Silakan masuk kembali.', 'warning');
     }
   }
 }
 
 async function enterAuthenticatedApp(data, preferredTab = 'kasir') {
+  const canonicalRole = isAdminUser(data) ? 'Admin' : 'Kasir';
+  state.authStatus = 'authenticated';
   state.posUser = {
     username: data.username,
     displayName: data.displayName,
-    role: data.role,
+    role: canonicalRole,
   };
   state.posToken = data.posToken || state.posToken || getSavedPosToken();
   if (state.posToken) savePosToken(state.posToken);
@@ -611,11 +665,11 @@ async function enterAuthenticatedApp(data, preferredTab = 'kasir') {
   el('loginPage').classList.add('hidden');
   el('app').classList.remove('hidden');
   el('infoUser').textContent = data.displayName || data.username;
-  el('infoRolePill').textContent = data.role;
-  el('infoRolePill').classList.toggle('kasir', data.role !== 'Admin');
+  el('infoRolePill').textContent = canonicalRole;
+  el('infoRolePill').classList.toggle('kasir', canonicalRole !== 'Admin');
   el('namaKasir').textContent = `Kasir: ${data.username}`;
 
-  const isAdmin = data.role === 'Admin';
+  const isAdmin = canonicalRole === 'Admin';
   el('tabProduk').classList.toggle('hidden', !isAdmin);
   el('tabPengaturan').classList.toggle('hidden', !isAdmin);
   el('tabLaporan').textContent = isAdmin ? '📊 Laporan Keuangan' : '📊 Laporan Shift';
@@ -670,18 +724,28 @@ async function enterAuthenticatedApp(data, preferredTab = 'kasir') {
 }
 
 async function restoreSession(skipBrandingReload = false) {
+  state.authStatus = 'loading';
   try {
     setLoading(true);
-    const session = await apiFetch('/api/session');
-    if (session && session.authenticated) {
+    let sessionResult = await refreshActiveSession();
+    if (sessionResult.status === 'error') {
+      await new Promise((r) => setTimeout(r, 500));
+      sessionResult = await refreshActiveSession();
+    }
+    if (sessionResult.status === 'authenticated') {
       const savedTab = getSavedActiveTab();
-      await enterAuthenticatedApp(session, savedTab);
+      await enterAuthenticatedApp(sessionResult.data, savedTab);
       return true;
+    }
+    if (sessionResult.status === 'error') {
+      resetToLoginScreen({ skipBrandingReload, preserveSavedToken: true });
+      showToast('Gagal memeriksa sesi karena gangguan koneksi/server. Muat ulang halaman bila koneksi sudah stabil.', 'warning', 5000);
+      return false;
     }
     resetToLoginScreen({ skipBrandingReload });
     return false;
   } catch {
-    resetToLoginScreen({ skipBrandingReload });
+    resetToLoginScreen({ skipBrandingReload, preserveSavedToken: true });
     return false;
   } finally {
     setLoading(false);
@@ -800,7 +864,8 @@ async function logoutPos() {
 
 // --- NAVIGATION (FULL-WIDTH ADMIN WORKSPACE WHEN NOT ON KASIR) ---
 function gantiTab(tab, { skipProdukFetch = false, skipLaporanFetch = false } = {}) {
-  if ((tab === 'produk' || tab === 'pengaturan') && state.posUser?.role !== 'Admin') {
+  if (state.authStatus !== 'authenticated') return;
+  if ((tab === 'produk' || tab === 'pengaturan') && !isAdminUser()) {
     showToast('Akses ditolak: fitur ini khusus Admin.', 'error');
     return;
   }
@@ -891,15 +956,17 @@ function reconcileCartWithProducts() {
 
 // --- PRODUCTS & KASIR GRID ---
 async function loadProduk(forceAll = false) {
+  if (state.authStatus !== 'authenticated') return;
   try {
     setLoading(true);
-    const activeOnly = !forceAll && state.posUser?.role !== 'Admin' ? '?activeOnly=1' : '';
+    const admin = isAdminUser();
+    const activeOnly = !forceAll && !admin ? '?activeOnly=1' : '';
     const items = await apiFetch(`/api/produk${activeOnly}`);
     state.products = Array.isArray(items) ? items : [];
     syncCategoryFilterOptions();
     reconcileCartWithProducts();
     renderKasirGrid();
-    if (state.posUser?.role === 'Admin') {
+    if (admin) {
       renderInventoryStats();
       renderAdminProductsTable();
       populateStockFilterOptions();
@@ -911,10 +978,10 @@ async function loadProduk(forceAll = false) {
     if (uncachedAssetIds.length > 0) {
       await Promise.all(uncachedAssetIds.map((id) => loadMediaAsset(id)));
       renderKasirGrid();
-      if (state.posUser?.role === 'Admin') renderAdminProductsTable();
+      if (admin) renderAdminProductsTable();
     }
   } catch (err) {
-    if (!err?.authRedirected && state.posUser) {
+    if (!err?.authRedirected && state.authStatus === 'authenticated') {
       showToast(err.message, 'error');
     }
   } finally {
@@ -1245,11 +1312,13 @@ async function processCheckout() {
     const tx = res.transaction;
     showToast(`Transaksi ${tx.txNumber} berhasil disimpan!`, 'success');
     resetCartFields();
-    loadProduk(state.posUser?.role === 'Admin');
+    loadProduk(isAdminUser());
     loadLaporan();
     await openReceiptModal(tx, true);
   } catch (err) {
-    showToast(err.message, 'error');
+    if (!err?.authRedirected) {
+      showToast(err.message, 'error');
+    }
   } finally {
     state.isCheckingOut = false;
     btn.disabled = false;
@@ -1317,7 +1386,7 @@ async function handleQrisPaidCompletion(intent, transaction) {
   showToast(`Pembayaran QRIS ${rupiah(transaction.total)} LUNAS (${transaction.txNumber})!`, 'success', 5000);
 
   resetCartFields();
-  loadProduk(state.posUser?.role === 'Admin');
+  loadProduk(isAdminUser());
   loadLaporan();
   loadDanaNotifications();
 
@@ -1889,7 +1958,7 @@ function populateStockFilterOptions() {
 }
 
 async function loadStockLogs() {
-  if (state.posUser?.role !== 'Admin') return;
+  if (state.authStatus !== 'authenticated' || !isAdminUser()) return;
   try {
     const pid = el('filterStokProduk').value;
     const qs = pid ? `?productId=${encodeURIComponent(pid)}` : '';
@@ -1897,7 +1966,7 @@ async function loadStockLogs() {
     state.stockLogs = Array.isArray(logs) ? logs : [];
     renderStockLogsTable();
   } catch (err) {
-    if (!err?.authRedirected && state.posUser) {
+    if (!err?.authRedirected && state.authStatus === 'authenticated') {
       showToast(err.message, 'error');
     }
   }
@@ -1965,6 +2034,7 @@ function renderStockLogsTable() {
 
 // --- REPORTS ---
 async function loadLaporan() {
+  if (state.authStatus !== 'authenticated') return;
   try {
     setLoading(true);
     const filter = el('filterLaporan').value;
@@ -1988,12 +2058,12 @@ async function loadLaporan() {
     renderLaporanMethodChips(d.byMethod || []);
     renderLaporanTxTable(d.data || []);
     renderTopProductsTable(d.topProducts || []);
-    if (state.posUser?.role === 'Admin') {
+    if (isAdminUser()) {
       renderCashierRecapTable(d.byCashier || []);
       renderLowStockReportTable(d.lowStockProducts || []);
     }
   } catch (err) {
-    if (!err?.authRedirected && state.posUser) {
+    if (!err?.authRedirected && state.authStatus === 'authenticated') {
       showToast(err.message, 'error');
     }
   } finally {
@@ -2323,6 +2393,7 @@ async function downloadLaporanPdf() {
     const fetchPdf = (tokenVal) =>
       fetch(`/api/laporan/pdf?${params.toString()}`, {
         credentials: 'same-origin',
+        cache: 'no-store',
         headers: {
           'X-Requested-With': 'XMLHttpRequest',
           ...(tokenVal ? { 'X-POS-Token': tokenVal } : {}),
@@ -2330,10 +2401,12 @@ async function downloadLaporanPdf() {
       });
 
     let res = await fetchPdf(state.posToken || getSavedPosToken());
-    if (res.status === 401 && state.posUser) {
-      const refreshed = await refreshActiveSession();
-      if (refreshed?.authenticated) {
+    if (res.status === 401 && state.authStatus === 'authenticated') {
+      const refreshed = await refreshActiveSession({ force: true });
+      if (refreshed.status === 'authenticated') {
         res = await fetchPdf(state.posToken || getSavedPosToken());
+      } else if (refreshed.status === 'error') {
+        throw new Error(refreshed.message || 'Gagal memverifikasi sesi karena gangguan server.');
       } else {
         resetToLoginScreen({ sessionExpiredNotice: true });
         const err = new Error('Sesi berakhir.');
@@ -2531,6 +2604,7 @@ function renderSandboxTlvTable(tags) {
 }
 
 async function loadDanaNotifications() {
+  if (state.authStatus !== 'authenticated') return;
   try {
     const res = await apiFetch('/api/qris/notifications');
     if (res?.storeSettings) {
@@ -2695,7 +2769,7 @@ async function handleSaveSettings(e) {
 }
 
 async function loadUsers() {
-  if (state.posUser?.role !== 'Admin') return;
+  if (state.authStatus !== 'authenticated' || !isAdminUser()) return;
   try {
     const users = await apiFetch('/api/users');
     const container = el('tabelUsers');
@@ -3136,6 +3210,26 @@ async function boot() {
       if (qrisOverlay && !qrisOverlay.classList.contains('hidden')) {
         cancelActiveQrisModal();
       }
+    }
+  });
+
+  window.addEventListener('storage', (e) => {
+    if (e.key !== POS_TOKEN_STORAGE_KEY) return;
+    if (!e.newValue) {
+      if (state.authStatus === 'authenticated') {
+        resetToLoginScreen({ skipBrandingReload: false });
+      }
+    } else if (e.newValue !== state.posToken) {
+      state.posToken = e.newValue;
+      if (state.authStatus === 'unauthenticated') {
+        restoreSession(true);
+      }
+    }
+  });
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && state.authStatus === 'authenticated') {
+      refreshActiveSession().catch(() => {});
     }
   });
 

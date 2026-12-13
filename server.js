@@ -4,8 +4,10 @@ import { fileURLToPath } from 'url';
 import { getMediaAsset, sanitizePublicStoreSettings, withDbRead, withDbTransaction } from './lib/_db.js';
 import {
   buildPosSessionCookie,
+  createSessionRecord,
   findSessionUser,
   getTurnstileConfig,
+  normalizeUserRole,
   parseCookies,
   revokeSessionToken,
 } from './lib/_auth.js';
@@ -89,6 +91,7 @@ async function resolveAuthenticatedSession(req) {
     if (headerMatch) {
       return {
         user: headerMatch.user,
+        session: headerMatch.session,
         token: effectiveHeaderToken,
         authenticatedViaCookie: false,
         storeSettings: sanitizePublicStoreSettings(db.storeSettings),
@@ -98,6 +101,7 @@ async function resolveAuthenticatedSession(req) {
     if (cookieMatch) {
       return {
         user: cookieMatch.user,
+        session: cookieMatch.session,
         token: cookieToken,
         authenticatedViaCookie: true,
         storeSettings: sanitizePublicStoreSettings(db.storeSettings),
@@ -111,16 +115,22 @@ async function requirePosAuth(req, res, next) {
   try {
     const resolved = await resolveAuthenticatedSession(req);
     if (!resolved) {
-      return res.status(401).json({ message: 'Silakan login terlebih dahulu untuk mengakses fitur ini.' });
+      return res.status(401).json({
+        code: 'UNAUTHENTICATED',
+        message: 'Silakan login terlebih dahulu untuk mengakses fitur ini.',
+      });
     }
     const isMutating = !['GET', 'HEAD', 'OPTIONS'].includes(req.method.toUpperCase());
     if (resolved.authenticatedViaCookie && isMutating && !isValidCsrfRequest(req)) {
-      return res.status(403).json({ message: 'Permintaan ditolak oleh validasi keamanan (CSRF).' });
+      return res.status(403).json({
+        code: 'FORBIDDEN',
+        message: 'Permintaan ditolak oleh validasi keamanan (CSRF).',
+      });
     }
     req.posUser = {
       username: resolved.user.username,
       displayName: resolved.user.displayName,
-      role: resolved.user.role,
+      role: normalizeUserRole(resolved.user.role),
     };
     req.posToken = resolved.token;
     next();
@@ -132,8 +142,11 @@ async function requirePosAuth(req, res, next) {
 function requirePosAdmin(req, res, next) {
   requirePosAuth(req, res, (err) => {
     if (err) return next(err);
-    if (!req.posUser || req.posUser.role !== 'Admin') {
-      return res.status(403).json({ message: 'Akses ditolak. Fitur ini khusus Admin.' });
+    if (!req.posUser || normalizeUserRole(req.posUser.role) !== 'Admin') {
+      return res.status(403).json({
+        code: 'FORBIDDEN',
+        message: 'Akses ditolak. Fitur ini khusus Admin.',
+      });
     }
     next();
   });
@@ -174,25 +187,55 @@ app.get('/api/store-public', async (req, res, next) => {
 app.post('/api/setup-admin', wrap(setupAdminHandler));
 app.post('/api/login', wrap(loginHandler));
 
+async function handleSessionOrRefresh(req, res, forceRefresh = false) {
+  res.setHeader('Cache-Control', 'no-store');
+  const resolved = await resolveAuthenticatedSession(req);
+  if (!resolved) {
+    return res.json({ authenticated: false });
+  }
+
+  let activeToken = resolved.token;
+  let expiresAt = resolved.session?.exp || null;
+  if (forceRefresh || resolved.session?.shouldRefresh) {
+    const renewed = await withDbTransaction((db) => {
+      const targetUser = db.users.find((u) => u.username === resolved.user.username && u.active);
+      if (!targetUser) return null;
+      return createSessionRecord(db, targetUser.username);
+    });
+    if (renewed) {
+      activeToken = renewed;
+      const verified = await withDbRead((db) => findSessionUser(db, renewed));
+      expiresAt = verified?.session?.exp || expiresAt;
+    }
+  }
+
+  res.setHeader('Set-Cookie', buildPosSessionCookie(activeToken, req));
+
+  return res.json({
+    authenticated: true,
+    username: resolved.user.username,
+    displayName: resolved.user.displayName,
+    role: normalizeUserRole(resolved.user.role),
+    posToken: activeToken,
+    expiresAt,
+    storeSettings: resolved.storeSettings,
+  });
+}
+
 app.get('/api/session', async (req, res, next) => {
   try {
-    res.setHeader('Cache-Control', 'no-store');
-    const resolved = await resolveAuthenticatedSession(req);
-    if (!resolved) {
-      return res.json({ authenticated: false });
+    return await handleSessionOrRefresh(req, res, false);
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.post('/api/refresh', async (req, res, next) => {
+  try {
+    if (!isValidCsrfRequest(req) && !req.headers['x-pos-token']) {
+      return res.status(403).json({ code: 'FORBIDDEN', message: 'Permintaan refresh ditolak oleh validasi keamanan.' });
     }
-
-    // Perpanjang cookie tanpa batas waktu kadaluarsa agar Admin/Kasir tidak pernah ter-logout otomatis
-    res.setHeader('Set-Cookie', buildPosSessionCookie(resolved.token, req));
-
-    return res.json({
-      authenticated: true,
-      username: resolved.user.username,
-      displayName: resolved.user.displayName,
-      role: resolved.user.role,
-      posToken: resolved.token,
-      storeSettings: resolved.storeSettings,
-    });
+    return await handleSessionOrRefresh(req, res, true);
   } catch (err) {
     next(err);
   }
