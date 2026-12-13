@@ -134,6 +134,10 @@ export function renderReceiptElement(tx, settings = {}, logoDataUrl = '') {
   summary.appendChild(makeRow('TOTAL', rupiah(tx.total), true, true));
   summary.appendChild(makeDivider());
   summary.appendChild(makeRow('Metode Bayar', tx.metode || 'Tunai'));
+  if (tx.paymentProof?.source) {
+    const label =
+      tx.paymentProof.source === 'manual-kasir' ? 'Lunas (Manual Kasir)' : 'Lunas (Notif DANA)';
+    summary.appendChild(makeRow('Verifikasi', label));
   }
   summary.appendChild(makeRow('Dibayar', rupiah(tx.bayar)));
   summary.appendChild(makeRow('Kembalian', rupiah(tx.kembalian), true));
