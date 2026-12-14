@@ -41,11 +41,13 @@
     body {
       margin: 0;
       padding: 0;
+      min-height: 100vh;
       min-height: 100dvh;
       background: var(--bg-canvas);
       color: var(--text);
-      font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+      font-family: 'Plus Jakarta Sans', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
       -webkit-font-smoothing: antialiased;
+      -webkit-user-select: none;
       user-select: none;
       overflow-x: hidden;
     }
@@ -61,13 +63,14 @@
     }
 
     .display-shell {
+      min-height: 100vh;
       min-height: 100dvh;
       display: flex;
       flex-direction: column;
       max-width: 1480px;
       margin: 0 auto;
-      padding: clamp(14px, 2.2vw, 28px);
-      gap: clamp(14px, 1.8vw, 22px);
+      padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+      gap: clamp(12px, 1.8vw, 22px);
     }
 
     /* TOP STORE BAR (READ-ONLY) */
@@ -371,6 +374,8 @@
       color: var(--text);
       line-height: 1.25;
       margin-bottom: 4px;
+      overflow-wrap: anywhere;
+      word-break: break-word;
     }
 
     .order-item-unit {
@@ -463,15 +468,6 @@
       line-height: 1.05;
     }
 
-    .summary-note {
-      background: var(--surface-muted);
-      border-radius: 12px;
-      padding: 12px 14px;
-      font-size: 13.5px;
-      color: var(--text-muted);
-      line-height: 1.45;
-    }
-
     /* VIEW 3: PAYMENT DISPLAY (DYNAMIC QRIS + BACKEND SETTLED PAID + NOTICE) */
     .qris-stage {
       flex: 1;
@@ -516,8 +512,9 @@
     }
 
     .qris-frame img {
-      width: clamp(240px, 26vw, 340px);
-      height: clamp(240px, 26vw, 340px);
+      width: clamp(190px, 26vw, 340px);
+      height: clamp(190px, 26vw, 340px);
+      max-width: 100%;
       image-rendering: pixelated;
       border-radius: 10px;
       display: block;
@@ -528,6 +525,8 @@
       font-weight: 800;
       color: var(--text);
       letter-spacing: 0.02em;
+      overflow-wrap: anywhere;
+      word-break: break-word;
     }
 
     .qris-details-card {
@@ -827,10 +826,13 @@
       .display-header {
         flex-direction: column;
         align-items: flex-start;
+        padding: 12px 14px;
       }
       .header-meta {
         width: 100%;
         justify-content: space-between;
+        flex-wrap: wrap;
+        gap: 10px;
       }
       .clock-box {
         text-align: left;
@@ -846,8 +848,31 @@
         min-width: 0;
         justify-self: end;
       }
+      .qris-frame img {
+        width: clamp(185px, 56vw, 280px);
+        height: clamp(185px, 56vw, 280px);
+      }
       .paid-summary-box {
         grid-template-columns: 1fr;
+      }
+      .display-footer {
+        flex-direction: column;
+        align-items: flex-start;
+      }
+    }
+
+    @media (max-width: 390px) {
+      .welcome-hero {
+        padding: 24px 16px;
+        border-radius: 20px;
+      }
+      .order-card,
+      .summary-card,
+      .qris-card,
+      .qris-details-card,
+      .paid-card {
+        padding: 16px;
+        border-radius: 18px;
       }
     }
 
@@ -919,11 +944,8 @@
             <strong id="cdCartDiscount" class="mono">- Rp 0</strong>
           </div>
           <div class="summary-total-box">
-            <span class="summary-total-label">Total Belanja</span>
+            <span class="summary-total-label">TOTAL HARGA</span>
             <div id="cdCartTotal" class="summary-total-value mono">Rp 0</div>
-          </div>
-          <div class="summary-note">
-            Tampilan ini mengikuti input kasir secara otomatis (hanya-baca).
           </div>
         </aside>
       </section>
@@ -1011,7 +1033,7 @@
 
     <footer class="display-footer">
       <span id="cdChannelLabel">Layar Pelanggan • Saluran: main</span>
-      <span>Layar pasif hanya-baca • Tekan F atau klik ganda untuk layar penuh</span>
+      <span>Tekan F atau klik ganda untuk layar penuh</span>
     </footer>
   </div>
 

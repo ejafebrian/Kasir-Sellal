@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'pos-system-shell-v17';
+const CACHE_VERSION = 'pos-system-shell-v18';
 const PRECACHE_ASSETS = [
   '/',
   '/offline.html',

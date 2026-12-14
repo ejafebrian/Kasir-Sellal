@@ -1,6 +1,7 @@
 import {
   rupiah,
   formatDateTimeId,
+  formatTimeOnlyId,
   emojiFor,
   showToast,
   showConfirm,
@@ -1877,6 +1878,10 @@ async function openQrisCheckoutModal(cartTotals) {
     const statusBox = el('qrisModalStatusBox');
     statusBox?.classList.remove('paid');
     el('qrisModalStatusText').textContent = 'Menunggu notifikasi Pembayaran Masuk dari aplikasi DANA...';
+    const checkNoteEl = el('qrisWebhookCheckNote');
+    if (checkNoteEl) {
+      checkNoteEl.textContent = 'Klik Refresh untuk mengecek ulang notifikasi webhook DANA secara langsung.';
+    }
 
     el('qrisPaymentModal').classList.remove('hidden');
 
@@ -1935,6 +1940,58 @@ async function cancelActiveQrisModal() {
     } catch {
       // Abaikan error pembatalan non-kritis
     }
+  }
+}
+
+async function refreshAndCheckQrisWebhook() {
+  if (!state.activeQrisIntent || state.qrisSettledHandled) return;
+  const btn = el('btnQrisRefreshCheck');
+  const noteEl = el('qrisWebhookCheckNote');
+  const originalLabel = btn?.textContent || '🔄 Refresh & Cek Webhook';
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = '🔄 Mengecek Webhook...';
+  }
+  if (noteEl) {
+    noteEl.textContent = 'Sedang memeriksa notifikasi webhook DANA terbaru di server...';
+  }
+  try {
+    setLoading(true);
+    const res = await apiFetch('/api/qris/check-webhook', {
+      method: 'POST',
+      body: JSON.stringify({ intentId: state.activeQrisIntent.id }),
+    });
+    const checkedTime = formatTimeOnlyId(res.checkedAtIso || new Date().toISOString());
+
+    if (res.paid && res.transaction) {
+      if (noteEl) {
+        noteEl.textContent = `Terverifikasi lunas pada ${checkedTime} WIB. Membuka struk...`;
+      }
+      await handleQrisPaidCompletion(res.intent, res.transaction);
+      return;
+    }
+
+    const expectedAmount = Number(res.intent?.amount || state.activeQrisIntent?.amount || 0);
+    const latest = res.latestNotification;
+    let detailMsg = `Dicek pukul ${checkedTime} WIB — belum ada notifikasi DANA ${rupiah(expectedAmount)} yang masuk.`;
+    if (latest && latest.amount && Number(latest.amount) !== expectedAmount) {
+      detailMsg = `Dicek pukul ${checkedTime} WIB — notif terakhir ${rupiah(latest.amount)} (${latest.status || 'unmatched'}), belum cocok dengan ${rupiah(expectedAmount)}.`;
+    }
+    if (noteEl) {
+      noteEl.textContent = detailMsg;
+    }
+    showToast(`Webhook dicek (${checkedTime} WIB): belum ada pembayaran masuk.`, 'info');
+  } catch (err) {
+    if (noteEl) {
+      noteEl.textContent = err.message || 'Gagal memeriksa status webhook.';
+    }
+    showToast(err.message || 'Gagal mengecek webhook DANA.', 'error');
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = originalLabel;
+    }
+    setLoading(false);
   }
 }
 
@@ -3104,14 +3161,45 @@ async function generateDanaWebhookToken() {
   }
 }
 
-async function copyTextToClipboard(text, okMsg = 'Berhasil disalin!') {
-  if (!text) return;
-  try {
-    await navigator.clipboard.writeText(text);
-    showToast(okMsg, 'success');
-  } catch {
-    showToast('Gagal menyalin otomatis. Silakan salin manual.', 'warning');
+async function copyTextToClipboard(text, okMsg = 'Berhasil disalin!', sourceInputEl = null) {
+  if (!text) return false;
+  if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+    try {
+      await navigator.clipboard.writeText(text);
+      showToast(okMsg, 'success');
+      return true;
+    } catch {
+      // Lanjut ke fallback DOM untuk browser lama / non-secure context
+    }
   }
+  try {
+    const targetEl = sourceInputEl || document.createElement('textarea');
+    if (!sourceInputEl) {
+      targetEl.value = text;
+      targetEl.setAttribute('readonly', '');
+      targetEl.style.position = 'fixed';
+      targetEl.style.top = '-9999px';
+      targetEl.style.left = '-9999px';
+      document.body.appendChild(targetEl);
+    }
+    targetEl.focus();
+    targetEl.select();
+    if (typeof targetEl.setSelectionRange === 'function') {
+      targetEl.setSelectionRange(0, text.length);
+    }
+    const copied = typeof document.execCommand === 'function' && document.execCommand('copy');
+    if (!sourceInputEl) {
+      targetEl.remove();
+    }
+    if (copied) {
+      showToast(okMsg, 'success');
+      return true;
+    }
+  } catch {
+    // Abaikan jika browser memblokir clipboard fallback
+  }
+  showToast('Gagal menyalin otomatis. Silakan salin manual.', 'warning');
+  return false;
 }
 
 async function handleSaveSettings(e) {
@@ -3470,6 +3558,7 @@ async function boot() {
 
   // QRIS Checkout Modal Controls
   el('btnQrisCancel')?.addEventListener('click', cancelActiveQrisModal);
+  el('btnQrisRefreshCheck')?.addEventListener('click', refreshAndCheckQrisWebhook);
   el('btnQrisManualConfirm')?.addEventListener('click', confirmManualQrisPayment);
   el('setLogoFile').addEventListener('change', async (e) => {
     const file = e.target.files?.[0];
@@ -3620,15 +3709,10 @@ async function boot() {
   );
   el('btnCopyCustomerDisplayUrl')?.addEventListener('click', async () => {
     await refreshCustomerDisplayPairing().catch(() => {});
-    const urlVal = el('cdShareUrlInput')?.value || '';
+    const inputEl = el('cdShareUrlInput');
+    const urlVal = inputEl?.value || '';
     if (!urlVal) return;
-    try {
-      await navigator.clipboard.writeText(urlVal);
-      showToast('Tautan Layar Pelanggan berhasil disalin!', 'success');
-    } catch {
-      el('cdShareUrlInput')?.select();
-      showToast('Silakan salin tautan secara manual dari kolom di atas.', 'info');
-    }
+    await copyTextToClipboard(urlVal, 'Tautan Layar Pelanggan berhasil disalin!', inputEl);
   });
   el('btnLaunchSecondScreen')?.addEventListener('click', async () => {
     if (typeof window.PresentationRequest !== 'function') return;
@@ -3733,10 +3817,10 @@ function hideSplashScreen() {
 }
 
 function checkStandaloneMode() {
-  return (
-    window.matchMedia('(display-mode: standalone)').matches ||
-    window.navigator.standalone === true
-  );
+  const matchesStandalone =
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(display-mode: standalone)').matches;
+  return Boolean(matchesStandalone || window.navigator.standalone === true);
 }
 
 function getPlatformKind() {
@@ -3941,9 +4025,13 @@ function initPwaExperience() {
     showToast('POS System berhasil dipasang ke perangkat!', 'success');
   });
 
-  const displayModeQuery = window.matchMedia('(display-mode: standalone)');
-  if (typeof displayModeQuery.addEventListener === 'function') {
-    displayModeQuery.addEventListener('change', syncPwaInstallUi);
+  if (typeof window.matchMedia === 'function') {
+    const displayModeQuery = window.matchMedia('(display-mode: standalone)');
+    if (typeof displayModeQuery.addEventListener === 'function') {
+      displayModeQuery.addEventListener('change', syncPwaInstallUi);
+    } else if (typeof displayModeQuery.addListener === 'function') {
+      displayModeQuery.addListener(syncPwaInstallUi);
+    }
   }
 }
 

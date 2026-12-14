@@ -42,11 +42,13 @@
 
     body {
       margin: 0;
+      min-height: 100vh;
       min-height: 100dvh;
       background: var(--bg);
       color: var(--text);
       overscroll-behavior-y: contain;
       -webkit-tap-highlight-color: transparent;
+      overflow-x: hidden;
     }
 
     body.pwa-standalone header,
@@ -398,6 +400,14 @@
       width: 100%;
       font-size: 14px;
       transition: all 0.18s ease;
+      touch-action: manipulation;
+    }
+
+    input:not([type="checkbox"]):not([type="file"]),
+    textarea,
+    button {
+      -webkit-appearance: none;
+      appearance: none;
     }
 
     input:focus,
@@ -895,7 +905,9 @@
       width: 100%;
       max-width: 540px;
       max-height: 90vh;
+      max-height: 90dvh;
       overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
       box-shadow: 0 20px 45px rgba(0, 0, 0, 0.25);
       border-top: 5px solid var(--yellow);
     }
@@ -906,8 +918,8 @@
 
     .toast-container {
       position: fixed;
-      bottom: 18px;
-      right: 18px;
+      bottom: calc(18px + env(safe-area-inset-bottom));
+      right: calc(18px + env(safe-area-inset-right));
       display: flex;
       flex-direction: column;
       gap: 8px;
@@ -1102,6 +1114,12 @@
       .cart-card { position: static; }
       .stat { grid-template-columns: repeat(2, minmax(0, 1fr)); }
       .form-grid { grid-template-columns: 1fr; }
+      .toast-container {
+        bottom: calc(76px + env(safe-area-inset-bottom));
+        right: 12px;
+        left: 12px;
+        max-width: none;
+      }
       .mobile-cart-bar {
         position: fixed;
         bottom: 0;
@@ -1119,9 +1137,18 @@
       }
     }
 
+    @media (max-width: 768px) {
+      /* Cegah auto-zoom pada Safari iOS saat mengetik */
+      input,
+      select,
+      textarea {
+        font-size: 16px;
+      }
+    }
+
     @media (max-width: 640px) {
       header {
-        padding: 10px 12px;
+        padding: calc(10px + env(safe-area-inset-top)) 12px 10px;
         gap: 8px;
       }
       .brand-logo-wrap {
@@ -1135,7 +1162,8 @@
         width: 100%;
         justify-content: space-between;
       }
-      #btnHeaderPrinter {
+      #btnHeaderPrinter,
+      #btnHeaderCustomerDisplay {
         flex: 1 1 auto;
         min-width: 0;
         max-width: 100%;
@@ -1150,6 +1178,17 @@
       .card {
         padding: 12px;
         border-radius: 14px;
+      }
+      .modal-overlay {
+        padding: 10px;
+      }
+      .modal-card {
+        padding: 14px;
+        border-radius: 14px;
+      }
+      .qris-qr-frame img {
+        width: min(210px, 64vw);
+        height: min(210px, 64vw);
       }
       .tabs {
         display: grid;
@@ -1211,6 +1250,26 @@
       .login-logo-box {
         width: 112px;
         height: 112px;
+      }
+    }
+
+    @media (max-width: 400px) {
+      .grid {
+        gap: 6px;
+      }
+      .product {
+        min-height: 144px;
+        padding: 8px 6px;
+      }
+      .product-thumb {
+        width: 54px;
+        height: 54px;
+      }
+      .product b {
+        font-size: 12.5px;
+      }
+      .stat-card b {
+        font-size: 15px;
       }
     }
 
@@ -1940,8 +1999,12 @@
         <small style="color: var(--muted); font-size: 12px;">Pindai QRIS di atas — nominal tagihan terisi otomatis.</small>
       </div>
 
-      <div class="flex" style="margin-top: 12px;">
+      <div class="flex flex-wrap" style="margin-top: 12px;">
+        <button id="btnQrisRefreshCheck" type="button" class="btn-outline">🔄 Refresh &amp; Cek Webhook</button>
         <button id="btnQrisManualConfirm" type="button" class="btn-yellow">Lunas Manual &amp; Cetak Struk</button>
+      </div>
+      <div id="qrisWebhookCheckNote" style="margin-top: 8px; font-size: 12px; color: var(--muted); text-align: center;">
+        Klik Refresh untuk mengecek ulang notifikasi webhook DANA secara langsung.
       </div>
     </div>
   </div>

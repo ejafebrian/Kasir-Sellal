@@ -35,22 +35,29 @@ function setSyncStatus(mode, text) {
 
 function updateClock() {
   const now = new Date();
-  const timeStr = new Intl.DateTimeFormat('id-ID', {
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-    hour12: false,
-    timeZone: 'Asia/Jakarta',
-  })
-    .format(now)
-    .replace(/\./g, ':');
-  const dateStr = new Intl.DateTimeFormat('id-ID', {
-    weekday: 'long',
-    day: '2-digit',
-    month: 'short',
-    year: 'numeric',
-    timeZone: 'Asia/Jakarta',
-  }).format(now);
+  let timeStr = '';
+  let dateStr = '';
+  try {
+    timeStr = new Intl.DateTimeFormat('id-ID', {
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hour12: false,
+      timeZone: 'Asia/Jakarta',
+    })
+      .format(now)
+      .replace(/\./g, ':');
+    dateStr = new Intl.DateTimeFormat('id-ID', {
+      weekday: 'long',
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+      timeZone: 'Asia/Jakarta',
+    }).format(now);
+  } catch {
+    timeStr = now.toTimeString().slice(0, 8);
+    dateStr = now.toDateString();
+  }
   if (el('cdClockTime')) el('cdClockTime').textContent = timeStr;
   if (el('cdClockDate')) el('cdClockDate').textContent = dateStr;
 }
@@ -509,11 +516,38 @@ function connectWebSocket() {
 }
 
 function toggleFullscreen() {
-  if (!document.fullscreenEnabled) return;
-  if (!document.fullscreenElement) {
-    document.documentElement.requestFullscreen?.().catch(() => {});
+  const docEl = document.documentElement;
+  const fsEl =
+    document.fullscreenElement ||
+    document.webkitFullscreenElement ||
+    document.mozFullScreenElement ||
+    document.msFullscreenElement;
+  if (!fsEl) {
+    const reqFs =
+      docEl.requestFullscreen ||
+      docEl.webkitRequestFullscreen ||
+      docEl.mozRequestFullScreen ||
+      docEl.msRequestFullscreen;
+    if (typeof reqFs === 'function') {
+      try {
+        Promise.resolve(reqFs.call(docEl)).catch(() => {});
+      } catch {
+        // Ignore browser fullscreen block
+      }
+    }
   } else {
-    document.exitFullscreen?.().catch(() => {});
+    const exitFs =
+      document.exitFullscreen ||
+      document.webkitExitFullscreen ||
+      document.mozCancelFullScreen ||
+      document.msExitFullscreen;
+    if (typeof exitFs === 'function') {
+      try {
+        Promise.resolve(exitFs.call(document)).catch(() => {});
+      } catch {
+        // Ignore browser fullscreen exit error
+      }
+    }
   }
 }
 
@@ -525,6 +559,14 @@ async function boot() {
   const ok = await fetchInitialState();
   if (ok) {
     connectWebSocket();
+    setInterval(() => {
+      if (displayState.authBlocked) return;
+      const wsOpen = displayState.ws && displayState.ws.readyState === 1;
+      const sseOpen = displayState.sse && displayState.sse.readyState === 1;
+      if (!wsOpen && !sseOpen) {
+        fetchInitialState();
+      }
+    }, 5000);
   }
 
   document.addEventListener('visibilitychange', () => {

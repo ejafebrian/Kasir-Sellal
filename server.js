@@ -27,6 +27,7 @@ import laporanHandler from './lib/laporan.js';
 import laporanPdfHandler from './lib/laporanPdf.js';
 import {
   cancelQrisIntentHandler,
+  checkQrisWebhookHandler,
   confirmManualQrisHandler,
   createQrisIntentHandler,
   danaWebhookHandler,
@@ -438,6 +439,7 @@ app.post('/api/qris/intent', requirePosAuth, wrap(createQrisIntentHandler));
 app.get('/api/qris/intent/:intentId', requirePosAuth, wrap(getQrisIntentHandler));
 app.get('/api/qris/stream/:intentId', requirePosAuth, wrap(streamQrisIntentHandler));
 app.post('/api/qris/cancel', requirePosAuth, wrap(cancelQrisIntentHandler));
+app.post('/api/qris/check-webhook', requirePosAuth, wrap(checkQrisWebhookHandler));
 app.post('/api/qris/confirm-manual', requirePosAuth, wrap(confirmManualQrisHandler));
 app.get('/api/qris/notifications', requirePosAuth, wrap(getDanaNotificationsHandler));
 app.post('/api/qris/webhook-token', requirePosAdmin, wrap(rotateDanaWebhookSecretHandler));
