@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'pos-system-shell-v16';
+const CACHE_VERSION = 'pos-system-shell-v17';
 const PRECACHE_ASSETS = [
   '/',
   '/offline.html',
@@ -11,6 +11,7 @@ const PRECACHE_ASSETS = [
   '/icons/apple-touch-icon.png',
   '/vendor/supabase.js',
   '/js/app.js',
+  '/js/customer-display.js',
   '/js/printer.js',
   '/js/receipt.js',
   '/js/utils.js',
@@ -81,19 +82,20 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // SECURITY & FRESHNESS: Biarkan request /api/* ditangani langsung oleh browser (cookie/header/SSE utuh)
-  if (url.pathname.startsWith('/api/')) {
+  // SECURITY & FRESHNESS: Biarkan request /api/* dan /ws/* ditangani langsung oleh browser
+  if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/ws/')) {
     return;
   }
 
   // Navigation requests: Network-First (no-store), fall back to offline.html when offline
   if (request.mode === 'navigate') {
+    const navCacheKey = url.pathname.startsWith('/customer-display') ? '/customer-display' : '/';
     event.respondWith(
       fetch(new Request(request, { cache: 'no-store' }))
         .then((networkResponse) => {
           if (networkResponse && networkResponse.ok) {
             const copy = networkResponse.clone();
-            caches.open(CACHE_VERSION).then((cache) => cache.put('/', copy)).catch(() => {});
+            caches.open(CACHE_VERSION).then((cache) => cache.put(navCacheKey, copy)).catch(() => {});
           }
           return networkResponse;
         })

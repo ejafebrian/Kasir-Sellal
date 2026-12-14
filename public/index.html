@@ -1316,6 +1316,9 @@
         <button id="btnHeaderPrinter" type="button" class="btn-outline btn-sm" style="background: rgba(255,255,255,0.96);">
           🖨️ <span id="headerPrinterLabel">Printer: Tidak Terhubung</span>
         </button>
+        <button id="btnHeaderCustomerDisplay" type="button" class="btn-outline btn-sm" style="background: rgba(255,255,255,0.96);">
+          🖥️ Layar Pelanggan
+        </button>
         <span class="user-chip">
           <span id="infoUser"></span>
           <span id="infoRolePill" class="role-pill"></span>
@@ -1939,6 +1942,49 @@
 
       <div class="flex" style="margin-top: 12px;">
         <button id="btnQrisManualConfirm" type="button" class="btn-yellow">Lunas Manual &amp; Cetak Struk</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- CUSTOMER DISPLAY PAIRING MODAL -->
+  <div id="customerDisplayModal" class="modal-overlay hidden">
+    <div class="modal-card">
+      <div class="row" style="margin-top: 0;">
+        <h3 style="margin: 0;">🖥️ Layar Pelanggan (Customer Display)</h3>
+        <button id="btnCloseCustomerDisplayModal" type="button" class="btn-gray btn-sm">Tutup</button>
+      </div>
+      <p style="margin: 8px 0 10px; font-size: 13px; color: #4B5563; line-height: 1.5;">
+        Tampilan pasif hanya-baca untuk monitor eksternal atau tablet pelanggan. Layar pelanggan mengikuti keranjang dan tagihan QRIS kasir secara real-time tanpa tombol transaksi apa pun.
+      </p>
+
+      <div class="subcard" style="margin-bottom: 12px;">
+        <div class="row" style="margin: 0 0 8px;">
+          <span>Status Koneksi Layar</span>
+          <span id="cdLiveCountBadge" class="status-chip chip-amber">0 Layar Terhubung</span>
+        </div>
+        <label for="cdChannelInput" style="margin-top: 4px;">ID Saluran / Meja Kasir</label>
+        <input id="cdChannelInput" type="text" maxlength="64" value="main" placeholder="main">
+        <label for="cdShareUrlInput" style="margin-top: 10px;">Tautan Aman Layar Pelanggan (Bertoken)</label>
+        <div class="flex" style="margin-top: 4px;">
+          <input id="cdShareUrlInput" type="text" readonly value="" style="font-family: ui-monospace, monospace; font-size: 12px;">
+          <button id="btnCopyCustomerDisplayUrl" type="button" class="btn-outline btn-sm" style="white-space: nowrap;">Salin Link</button>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap" style="gap: 8px;">
+        <a
+          id="btnOpenCustomerDisplayTab"
+          href="/customer-display?channel=main"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="btn-red"
+          style="display: inline-flex; align-items: center; justify-content: center; text-decoration: none; padding: 10px 16px; border-radius: 10px; font-weight: 700; font-size: 13.5px; flex: 1;"
+        >
+          Buka Layar Pelanggan di Tab / Monitor Baru
+        </a>
+        <button id="btnLaunchSecondScreen" type="button" class="btn-yellow hidden" style="padding: 10px 14px;">
+          Kirim ke Monitor Eksternal
+        </button>
       </div>
     </div>
   </div>

@@ -4,6 +4,7 @@ import { DEFAULT_SELLAL_LOGO_SVG } from './receipt.js';
 const params = new URLSearchParams(window.location.search);
 const rawChannel = String(params.get('channel') || 'main').trim();
 const channel = /^[A-Za-z0-9_-]{1,64}$/.test(rawChannel) ? rawChannel : 'main';
+const displayToken = String(params.get('token') || '').trim();
 
 const el = (id) => document.getElementById(id);
 
@@ -20,14 +21,15 @@ const displayState = {
   paidCountdownTimer: null,
   paidStartedAtMs: 0,
   lastLogoKey: '',
-  lastPromoSig: '',
+  authBlocked: false,
 };
 
 function setSyncStatus(mode, text) {
   const badge = el('cdSyncBadge');
   const label = el('cdSyncText');
   if (!badge || !label) return;
-  badge.classList.toggle('reconnecting', mode !== 'live');
+  badge.classList.toggle('reconnecting', mode === 'reconnecting');
+  badge.classList.toggle('locked', mode === 'locked');
   label.textContent = text;
 }
 
@@ -71,7 +73,7 @@ function renderStoreLogoInto(container, logoUrl, storeName) {
 }
 
 function renderStoreBranding(store = {}) {
-  const name = store.storeName || 'Toko POS';
+  const name = store.storeName || 'Sistem Kasir POS';
   const slogan = store.slogan || 'Selamat Datang & Selamat Berbelanja';
   const logoUrl = store.logoUrl || '';
 
@@ -86,68 +88,6 @@ function renderStoreBranding(store = {}) {
     displayState.lastLogoKey = logoKey;
     renderStoreLogoInto(el('cdStoreLogo'), logoUrl, name);
     renderStoreLogoInto(el('cdHeroStoreLogo'), logoUrl, name);
-  }
-}
-
-function renderFeaturedProducts(products = []) {
-  const grid = el('cdPromoGrid');
-  if (!grid) return;
-  const list = Array.isArray(products) ? products : [];
-  const sig = JSON.stringify(list.map((p) => [p.id, p.nama, p.harga, p.imageUrl]));
-  if (sig === displayState.lastPromoSig) return;
-  displayState.lastPromoSig = sig;
-
-  grid.textContent = '';
-  if (list.length === 0) {
-    const empty = document.createElement('div');
-    empty.className = 'promo-empty';
-    empty.textContent = 'Selamat datang! Silakan pesan menu favorit Anda langsung di kasir.';
-    grid.appendChild(empty);
-    return;
-  }
-
-  for (const p of list.slice(0, 4)) {
-    const card = document.createElement('div');
-    card.className = 'promo-card';
-
-    if (p.imageUrl) {
-      const img = document.createElement('img');
-      img.className = 'promo-thumb';
-      img.src = p.imageUrl;
-      img.alt = p.nama || 'Menu';
-      img.referrerPolicy = 'no-referrer';
-      img.addEventListener('error', () => {
-        const fallback = document.createElement('div');
-        fallback.className = 'promo-emoji';
-        fallback.textContent = emojiFor(p.nama);
-        img.replaceWith(fallback);
-      });
-      card.appendChild(img);
-    } else {
-      const em = document.createElement('div');
-      em.className = 'promo-emoji';
-      em.textContent = emojiFor(p.nama);
-      card.appendChild(em);
-    }
-
-    const info = document.createElement('div');
-    info.className = 'promo-info';
-
-    const cat = document.createElement('div');
-    cat.className = 'promo-cat';
-    cat.textContent = p.kategori || 'Menu';
-
-    const nameEl = document.createElement('div');
-    nameEl.className = 'promo-name';
-    nameEl.textContent = p.nama || '-';
-
-    const priceEl = document.createElement('div');
-    priceEl.className = 'promo-price mono';
-    priceEl.textContent = rupiah(p.harga);
-
-    info.append(cat, nameEl, priceEl);
-    card.appendChild(info);
-    grid.appendChild(card);
   }
 }
 
@@ -299,7 +239,7 @@ function renderPaidView(paid = {}) {
   stopPaidCountdown();
   const bar = el('cdPaidProgressBar');
   const note = el('cdPaidResetText');
-  const totalDurationMs = 4500;
+  const totalDurationMs = 5000;
   displayState.paidStartedAtMs = Date.now();
 
   const tick = () => {
@@ -325,13 +265,20 @@ function renderPaidView(paid = {}) {
 
 function renderNoticeView(phase, notice = {}) {
   const isExpired = phase === 'expired';
-  el('cdNoticeIcon').textContent = isExpired ? '⌛' : '✕';
-  el('cdNoticeTitle').textContent = isExpired ? 'QRIS Kedaluwarsa' : 'Transaksi Dibatalkan';
+  const isAuth = phase === 'auth-required';
+  el('cdNoticeIcon').textContent = isAuth ? '🔒' : isExpired ? '⌛' : '✕';
+  el('cdNoticeTitle').textContent = isAuth
+    ? 'Token Layar Pelanggan Diperlukan'
+    : isExpired
+      ? 'QRIS Kedaluwarsa'
+      : 'Transaksi Dibatalkan';
   el('cdNoticeMessage').textContent =
     notice?.message ||
-    (isExpired
-      ? 'Waktu pembayaran QRIS telah habis. Silakan minta kasir membuat tagihan baru.'
-      : 'Pembayaran dibatalkan oleh kasir.');
+    (isAuth
+      ? 'Buka halaman Layar Pelanggan melalui tombol "Layar Pelanggan" di aplikasi Kasir agar terhubung aman.'
+      : isExpired
+        ? 'Waktu pembayaran QRIS telah habis. Silakan minta kasir membuat tagihan baru.'
+        : 'Pembayaran dibatalkan oleh kasir.');
 }
 
 function showPhase(phase) {
@@ -342,11 +289,42 @@ function showPhase(phase) {
     paid: 'viewPaid',
     cancelled: 'viewNotice',
     expired: 'viewNotice',
+    'auth-required': 'viewNotice',
   };
   const targetId = map[phase] || 'viewIdle';
   ['viewIdle', 'viewCart', 'viewQris', 'viewPaid', 'viewNotice'].forEach((id) => {
     el(id)?.classList.toggle('hidden', id !== targetId);
   });
+}
+
+function stopRealtimeStreams() {
+  stopWsPing();
+  if (displayState.wsReconnectTimer) {
+    clearTimeout(displayState.wsReconnectTimer);
+    displayState.wsReconnectTimer = null;
+  }
+  if (displayState.ws) {
+    try {
+      displayState.ws.close();
+    } catch {
+      // Ignore close error
+    }
+    displayState.ws = null;
+  }
+  stopSseFallback();
+}
+
+function lockForMissingOrInvalidToken(reasonMessage) {
+  displayState.authBlocked = true;
+  stopQrisCountdown();
+  stopPaidCountdown();
+  stopRealtimeStreams();
+  setSyncStatus('locked', 'Token Diperlukan');
+  el('cdStoreName').textContent = 'Layar Pelanggan';
+  el('cdStoreSlogan').textContent = 'Menunggu otorisasi display token dari aplikasi Kasir';
+  renderStoreLogoInto(el('cdStoreLogo'), '', 'Layar Pelanggan');
+  renderNoticeView('auth-required', { message: reasonMessage });
+  showPhase('auth-required');
 }
 
 function applySnapshot(snapshot) {
@@ -358,9 +336,9 @@ function applySnapshot(snapshot) {
     displayState.lastSeq = snapshot.seq;
   }
   displayState.snapshot = snapshot;
+  displayState.authBlocked = false;
 
   renderStoreBranding(snapshot.store || {});
-  renderFeaturedProducts(snapshot.featuredProducts || []);
 
   const phase = snapshot.phase || 'idle';
   if (phase !== 'qris') stopQrisCountdown();
@@ -383,16 +361,34 @@ function applySnapshot(snapshot) {
   showPhase(phase);
 }
 
+function buildDisplayQueryString() {
+  return `channel=${encodeURIComponent(channel)}&token=${encodeURIComponent(displayToken)}`;
+}
+
 async function fetchInitialState() {
+  if (!displayToken) {
+    lockForMissingOrInvalidToken(
+      'Tautan ini belum menyertakan display token. Silakan buka Layar Pelanggan dari menu "Layar Pelanggan" di aplikasi Kasir.'
+    );
+    return false;
+  }
   try {
-    const res = await fetch(`/api/customer-display/state?channel=${encodeURIComponent(channel)}`, {
+    const res = await fetch(`/api/customer-display/state?${buildDisplayQueryString()}`, {
       cache: 'no-store',
     });
-    if (!res.ok) return;
+    if (res.status === 401 || res.status === 403) {
+      const errData = await res.json().catch(() => ({}));
+      lockForMissingOrInvalidToken(
+        errData?.message || 'Display token tidak valid atau telah berubah. Minta kasir membuka ulang tautan Layar Pelanggan.'
+      );
+      return false;
+    }
+    if (!res.ok) return false;
     const snap = await res.json();
     applySnapshot(snap);
+    return true;
   } catch {
-    // Keep last state while reconnecting
+    return false;
   }
 }
 
@@ -408,9 +404,10 @@ function stopSseFallback() {
 }
 
 function startSseFallback() {
+  if (displayState.authBlocked || !displayToken) return;
   if (displayState.sse || typeof window.EventSource === 'undefined') return;
   try {
-    const es = new window.EventSource(`/api/customer-display/stream?channel=${encodeURIComponent(channel)}`);
+    const es = new window.EventSource(`/api/customer-display/stream?${buildDisplayQueryString()}`);
     displayState.sse = es;
     es.addEventListener('state', (ev) => {
       try {
@@ -422,7 +419,9 @@ function startSseFallback() {
       }
     });
     es.onerror = () => {
-      setSyncStatus('reconnecting', 'Menyambungkan Ulang...');
+      if (!displayState.authBlocked) {
+        setSyncStatus('reconnecting', 'Menyambungkan Ulang...');
+      }
     };
   } catch {
     // Non-blocking fallback failure
@@ -437,6 +436,7 @@ function stopWsPing() {
 }
 
 function connectWebSocket() {
+  if (displayState.authBlocked || !displayToken) return;
   if (displayState.wsReconnectTimer) {
     clearTimeout(displayState.wsReconnectTimer);
     displayState.wsReconnectTimer = null;
@@ -448,7 +448,7 @@ function connectWebSocket() {
   }
 
   const wsProto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-  const wsUrl = `${wsProto}//${window.location.host}/ws/customer-display?channel=${encodeURIComponent(channel)}`;
+  const wsUrl = `${wsProto}//${window.location.host}/ws/customer-display?${buildDisplayQueryString()}`;
 
   try {
     const ws = new window.WebSocket(wsUrl);
@@ -486,6 +486,7 @@ function connectWebSocket() {
       if (displayState.ws === ws) {
         displayState.ws = null;
       }
+      if (displayState.authBlocked) return;
       setSyncStatus('reconnecting', 'Menyambungkan Ulang...');
       startSseFallback();
       const delays = [1000, 2000, 3500, 5000];
@@ -516,16 +517,18 @@ function toggleFullscreen() {
   }
 }
 
-function boot() {
+async function boot() {
   el('cdChannelLabel').textContent = `Layar Pelanggan • Saluran: ${channel}`;
   updateClock();
   setInterval(updateClock, 1000);
 
-  fetchInitialState();
-  connectWebSocket();
+  const ok = await fetchInitialState();
+  if (ok) {
+    connectWebSocket();
+  }
 
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible') {
+    if (document.visibilityState === 'visible' && !displayState.authBlocked) {
       fetchInitialState();
       if (!displayState.ws || displayState.ws.readyState !== 1) {
         connectWebSocket();
@@ -534,12 +537,16 @@ function boot() {
   });
 
   window.addEventListener('online', () => {
-    fetchInitialState();
-    connectWebSocket();
+    if (!displayState.authBlocked) {
+      fetchInitialState();
+      connectWebSocket();
+    }
   });
 
   window.addEventListener('offline', () => {
-    setSyncStatus('reconnecting', 'Koneksi Terputus');
+    if (!displayState.authBlocked) {
+      setSyncStatus('reconnecting', 'Koneksi Terputus');
+    }
   });
 
   document.addEventListener('dblclick', () => {

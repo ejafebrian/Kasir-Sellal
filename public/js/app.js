@@ -207,6 +207,10 @@ const state = {
   swRegistration: null,
   waitingSw: null,
   manualSwUpdateRequested: false,
+  displayChannel: 'main',
+  displayToken: '',
+  displayPath: '',
+  displayConnectedCount: 0,
 };
 
 function isAdminUser(user = state.posUser) {
@@ -1006,6 +1010,7 @@ async function enterAuthenticatedApp(data, preferredTab = 'kasir') {
   const targetTab = canAccessTab ? preferredTab : 'kasir';
 
   applyStoreBranding();
+  refreshCustomerDisplayPairing().catch(() => {});
   await Promise.all([
     loadProduk(isAdmin),
     targetTab === 'laporan' ? loadLaporan() : Promise.resolve(),
@@ -1500,6 +1505,93 @@ function getCartTotals() {
   return { subtotal, rawDiskon, diskon, total, metode, rawBayar, bayar, kembalian };
 }
 
+function sanitizeDisplayChannelInput(raw) {
+  const clean = String(raw || '').trim();
+  return /^[A-Za-z0-9_-]{1,64}$/.test(clean) ? clean : 'main';
+}
+
+function getSavedDisplayChannel() {
+  try {
+    return sanitizeDisplayChannelInput(window.localStorage?.getItem('sellal_display_channel') || 'main');
+  } catch {
+    return 'main';
+  }
+}
+
+function saveDisplayChannel(channel) {
+  try {
+    window.localStorage?.setItem('sellal_display_channel', channel);
+  } catch {
+    // Ignore storage restriction
+  }
+}
+
+function syncCustomerDisplayModalUi() {
+  const channel = sanitizeDisplayChannelInput(state.displayChannel || 'main');
+  const path =
+    state.displayPath ||
+    (state.displayToken
+      ? `/customer-display?channel=${encodeURIComponent(channel)}&token=${encodeURIComponent(state.displayToken)}`
+      : `/customer-display?channel=${encodeURIComponent(channel)}`);
+  const fullUrl = `${window.location.origin}${path}`;
+
+  const chInput = el('cdChannelInput');
+  if (chInput && document.activeElement !== chInput) {
+    chInput.value = channel;
+  }
+  if (el('cdShareUrlInput')) {
+    el('cdShareUrlInput').value = fullUrl;
+  }
+  const openTabLink = el('btnOpenCustomerDisplayTab');
+  if (openTabLink) {
+    openTabLink.href = path;
+  }
+  const badge = el('cdLiveCountBadge');
+  if (badge) {
+    const count = Number(state.displayConnectedCount) || 0;
+    badge.className = count > 0 ? 'status-chip chip-green' : 'status-chip chip-amber';
+    badge.textContent = count > 0 ? `${count} Layar Terhubung` : '0 Layar Terhubung';
+  }
+  const presBtn = el('btnLaunchSecondScreen');
+  if (presBtn) {
+    presBtn.classList.toggle('hidden', typeof window.PresentationRequest !== 'function');
+  }
+}
+
+async function refreshCustomerDisplayPairing() {
+  const channel = sanitizeDisplayChannelInput(state.displayChannel || 'main');
+  state.displayChannel = channel;
+  const data = await apiFetch(`/api/customer-display/pairing?channel=${encodeURIComponent(channel)}`);
+  state.displayChannel = data.channel || channel;
+  state.displayToken = data.displayToken || '';
+  state.displayPath = data.displayPath || '';
+  state.displayConnectedCount = Number(data.connectedDisplays) || 0;
+  syncCustomerDisplayModalUi();
+  return data;
+}
+
+const syncCartToCustomerDisplay = debounce(async () => {
+  if (state.authStatus !== 'authenticated') return;
+  try {
+    const t = getCartTotals();
+    const res = await apiFetch('/api/customer-display/mirror', {
+      method: 'POST',
+      body: JSON.stringify({
+        channel: sanitizeDisplayChannelInput(state.displayChannel || 'main'),
+        clientTxId: state.activeCheckoutClientTxId || '',
+        diskon: t.diskon,
+        items: state.cart.map((c) => ({ id: c.id, qty: c.qty })),
+      }),
+    });
+    if (res && typeof res.connectedDisplays === 'number') {
+      state.displayConnectedCount = res.connectedDisplays;
+      syncCustomerDisplayModalUi();
+    }
+  } catch {
+    // Non-blocking background sync to customer display
+  }
+}, 80);
+
 function renderCart() {
   const container = el('keranjang');
   container.textContent = '';
@@ -1584,6 +1676,9 @@ function renderCart() {
     'hidden',
     totalCount === 0 || el('app').classList.contains('hidden') || state.activeTab !== 'kasir'
   );
+  if (state.authStatus === 'authenticated') {
+    syncCartToCustomerDisplay();
+  }
 }
 
 async function cancelCart() {
@@ -1648,6 +1743,7 @@ async function processCheckout() {
         metode: t.metode,
         diskon: t.diskon,
         bayar: t.bayar,
+        displayChannel: sanitizeDisplayChannelInput(state.displayChannel || 'main'),
         items: state.cart.map((c) => ({ id: c.id, qty: c.qty })),
       }),
     });
@@ -1755,6 +1851,7 @@ async function openQrisCheckoutModal(cartTotals) {
         clientTxId: state.activeCheckoutClientTxId,
         pelanggan: el('pelanggan').value.trim() || '-',
         diskon: cartTotals.diskon,
+        displayChannel: sanitizeDisplayChannelInput(state.displayChannel || 'main'),
         items: state.cart.map((c) => ({ id: c.id, qty: c.qty })),
       }),
     });
@@ -3500,6 +3597,54 @@ async function boot() {
     showToast('Koneksi printer diputuskan.', 'info');
   });
 
+  // Customer Display pairing modal
+  state.displayChannel = getSavedDisplayChannel();
+  syncCustomerDisplayModalUi();
+  el('btnHeaderCustomerDisplay')?.addEventListener('click', async () => {
+    el('customerDisplayModal')?.classList.remove('hidden');
+    syncCustomerDisplayModalUi();
+    await refreshCustomerDisplayPairing().catch(() => {});
+  });
+  el('btnCloseCustomerDisplayModal')?.addEventListener('click', () => {
+    el('customerDisplayModal')?.classList.add('hidden');
+  });
+  el('cdChannelInput')?.addEventListener(
+    'input',
+    debounce(async (e) => {
+      const nextChannel = sanitizeDisplayChannelInput(e.target.value);
+      state.displayChannel = nextChannel;
+      saveDisplayChannel(nextChannel);
+      await refreshCustomerDisplayPairing().catch(() => {});
+      syncCartToCustomerDisplay();
+    }, 250)
+  );
+  el('btnCopyCustomerDisplayUrl')?.addEventListener('click', async () => {
+    await refreshCustomerDisplayPairing().catch(() => {});
+    const urlVal = el('cdShareUrlInput')?.value || '';
+    if (!urlVal) return;
+    try {
+      await navigator.clipboard.writeText(urlVal);
+      showToast('Tautan Layar Pelanggan berhasil disalin!', 'success');
+    } catch {
+      el('cdShareUrlInput')?.select();
+      showToast('Silakan salin tautan secara manual dari kolom di atas.', 'info');
+    }
+  });
+  el('btnLaunchSecondScreen')?.addEventListener('click', async () => {
+    if (typeof window.PresentationRequest !== 'function') return;
+    try {
+      const pairing = await refreshCustomerDisplayPairing();
+      const targetPath = pairing?.displayPath || state.displayPath || `/customer-display?channel=${encodeURIComponent(state.displayChannel)}`;
+      const req = new window.PresentationRequest([targetPath]);
+      await req.start();
+      showToast('Layar Pelanggan berhasil ditampilkan ke monitor eksternal.', 'success');
+    } catch (err) {
+      if (err?.name !== 'AbortError') {
+        showToast('Monitor eksternal tidak dipilih atau tidak tersedia. Gunakan tombol Buka Tab Baru.', 'info');
+      }
+    }
+  });
+
   // PWA Install & Update Controls
   el('btnLoginInstallApp')?.addEventListener('click', triggerPwaInstall);
   el('btnHeaderInstall')?.addEventListener('click', triggerPwaInstall);
@@ -3509,7 +3654,7 @@ async function boot() {
   el('btnClosePwaInstallModal')?.addEventListener('click', () => el('pwaInstallModal').classList.add('hidden'));
   el('btnOkPwaInstallModal')?.addEventListener('click', () => el('pwaInstallModal').classList.add('hidden'));
 
-  const modalIds = ['productModal', 'userEditModal', 'receiptModal', 'stockModal', 'printerModal', 'txDetailModal', 'pwaInstallModal'];
+  const modalIds = ['productModal', 'userEditModal', 'receiptModal', 'stockModal', 'printerModal', 'txDetailModal', 'customerDisplayModal', 'pwaInstallModal'];
   modalIds.forEach((mId) => {
     const overlay = el(mId);
     if (!overlay) return;

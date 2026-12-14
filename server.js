@@ -1,4 +1,5 @@
 import express from 'express';
+import http from 'http';
 import fs from 'fs';
 import path from 'path';
 import zlib from 'zlib';
@@ -8,6 +9,7 @@ import {
   formatSettingsRowToApi,
   getSupabaseAdmin,
   getSupabaseConfig,
+  isSupabaseConfigured,
 } from './lib/_supabase.js';
 import {
   getTurnstileConfig,
@@ -35,6 +37,14 @@ import {
   sandboxConvertHandler,
   streamQrisIntentHandler,
 } from './lib/qrisHandler.js';
+import {
+  attachCustomerDisplayWebSocket,
+  getCustomerDisplayStateHandler,
+  getDisplayPairingHandler,
+  publicCustomerDisplayMediaHandler,
+  streamCustomerDisplayHandler,
+  updateCustomerDisplayCartHandler,
+} from './lib/customerDisplay.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -257,6 +267,19 @@ function requirePosAdmin(req, res, next) {
 app.get('/api/store-public', async (req, res, next) => {
   try {
     res.setHeader('Cache-Control', 'no-store');
+    const turnstile = getTurnstileConfig(req);
+    if (!isSupabaseConfigured()) {
+      return res.status(503).json({
+        code: 'SUPABASE_NOT_CONFIGURED',
+        storeName: 'Sistem Kasir & Manajemen Warung',
+        slogan: 'Silakan masuk untuk melanjutkan',
+        adminSetupChecked: false,
+        turnstileEnabled: turnstile.enabled,
+        turnstileSiteKey: turnstile.enabled ? turnstile.siteKey : '',
+        message: 'Layanan database Supabase belum dikonfigurasi di server.',
+      });
+    }
+
     const admin = getSupabaseAdmin();
 
     const [{ data: settingsRow, error: setErr }, { data: adminRows, error: admErr }] = await Promise.all([
@@ -265,10 +288,13 @@ app.get('/api/store-public', async (req, res, next) => {
     ]);
 
     if (setErr || admErr) {
-      const dbErr = new Error('Database Supabase sementara tidak dapat diakses. Data tetap aman, silakan muat ulang.');
-      dbErr.status = 503;
-      dbErr.exposePublic = true;
-      throw dbErr;
+      return res.status(503).json({
+        code: 'DATABASE_UNAVAILABLE',
+        adminSetupChecked: false,
+        turnstileEnabled: turnstile.enabled,
+        turnstileSiteKey: turnstile.enabled ? turnstile.siteKey : '',
+        message: 'Database Supabase sementara tidak dapat diakses. Data tetap aman, silakan muat ulang.',
+      });
     }
 
     const needsAdminSetup = !Array.isArray(adminRows) || adminRows.length === 0;
@@ -286,7 +312,6 @@ app.get('/api/store-public', async (req, res, next) => {
     const rawName = String(settingsRow?.store_name || '').trim();
     const rawSlogan = String(settingsRow?.slogan || '').trim();
     const isDefaultBrand = !rawName || /sellal|kasir\s*pro/i.test(rawName);
-    const turnstile = getTurnstileConfig(req);
     const supaCfg = getSupabaseConfig();
 
     res.json({
@@ -352,6 +377,13 @@ app.post('/api/refresh', async (req, res, next) => {
     if (!refreshToken) {
       return res.status(401).json({ authenticated: false, reason: 'MISSING_REFRESH_TOKEN' });
     }
+    if (!isSupabaseConfigured()) {
+      return res.status(503).json({
+        authenticated: false,
+        reason: 'SUPABASE_NOT_CONFIGURED',
+        message: 'Layanan database Supabase belum dikonfigurasi di server.',
+      });
+    }
     const anon = createSupabaseAnonClient();
     const { data, error } = await anon.auth.refreshSession({ refresh_token: refreshToken });
     if (error || !data?.session) {
@@ -410,6 +442,13 @@ app.post('/api/qris/confirm-manual', requirePosAuth, wrap(confirmManualQrisHandl
 app.get('/api/qris/notifications', requirePosAuth, wrap(getDanaNotificationsHandler));
 app.post('/api/qris/webhook-token', requirePosAdmin, wrap(rotateDanaWebhookSecretHandler));
 app.post('/api/qris/dana-webhook', webhookRateLimiter, wrap(danaWebhookHandler));
+
+// Customer Display: one-way cashier mirror & token-protected read-only display endpoints
+app.get('/api/customer-display/pairing', requirePosAuth, wrap(getDisplayPairingHandler));
+app.post('/api/customer-display/mirror', requirePosAuth, wrap(updateCustomerDisplayCartHandler));
+app.get('/api/customer-display/state', wrap(getCustomerDisplayStateHandler));
+app.get('/api/customer-display/stream', wrap(streamCustomerDisplayHandler));
+app.get('/api/customer-display/media/:assetId', wrap(publicCustomerDisplayMediaHandler));
 
 app.use('/api', (req, res) => {
   res.status(404).json({ message: 'Endpoint API tidak ditemukan.' });
@@ -480,6 +519,20 @@ app.get('/icons/:file', (req, res, next) => {
   });
 });
 
+app.get(/^\/customer-display(?:\/.*)?$/, (req, res) => {
+  sendStaticOptimized(req, res, path.join(publicDir, 'customer-display.html'), {
+    contentType: 'text/html; charset=utf-8',
+    cacheControl: 'no-cache, must-revalidate',
+  });
+});
+
+app.get(/^\/pos(?:\/.*)?$/, (req, res) => {
+  sendStaticOptimized(req, res, path.join(publicDir, 'index.html'), {
+    contentType: 'text/html; charset=utf-8',
+    cacheControl: 'no-cache, must-revalidate',
+  });
+});
+
 app.use(
   express.static(publicDir, {
     index: false,
@@ -495,8 +548,10 @@ app.use((req, res) => {
 });
 
 app.use((err, req, res, _next) => {
-  console.error('Unhandled server error:', err);
   const status = Number(err?.status) || 500;
+  if (status >= 500 && status !== 503 && !err?.exposePublic) {
+    console.error('Unhandled server error:', err);
+  }
   const exposeMessage = status < 500 || err?.exposePublic === true;
   const message = exposeMessage && err?.message ? err.message : 'Terjadi kesalahan pada server.';
   if (req.path.startsWith('/api')) {
@@ -505,8 +560,11 @@ app.use((err, req, res, _next) => {
   res.status(status).send(message);
 });
 
+const httpServer = http.createServer(app);
+attachCustomerDisplayWebSocket(httpServer);
+
 if (!process.env.VERCEL) {
-  app.listen(PORT, '0.0.0.0', () => {
+  httpServer.listen(PORT, '0.0.0.0', () => {
     console.log(`POS server running on http://0.0.0.0:${PORT}`);
   });
 }

@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>Layar Pelanggan — Customer Display</title>
-  <meta name="description" content="Layar pelanggan real-time untuk rincian pesanan dan pembayaran QRIS dinamis.">
+  <meta name="description" content="Layar pelanggan pasif real-time untuk rincian pesanan kasir dan pembayaran QRIS.">
   <meta name="theme-color" content="#DC2626">
   <link rel="icon" type="image/svg+xml" href="/icon.svg">
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -64,7 +64,7 @@
       min-height: 100dvh;
       display: flex;
       flex-direction: column;
-      max-width: 1520px;
+      max-width: 1480px;
       margin: 0 auto;
       padding: clamp(14px, 2.2vw, 28px);
       gap: clamp(14px, 1.8vw, 22px);
@@ -180,6 +180,12 @@
       color: #92400E;
     }
 
+    .sync-tag.locked {
+      border-color: var(--accent-border);
+      background: var(--accent-soft);
+      color: #991B1B;
+    }
+
     .sync-dot {
       width: 8px;
       height: 8px;
@@ -196,79 +202,42 @@
       min-height: 0;
     }
 
-    /* 1. IDLE / WELCOME VIEW */
+    /* VIEW 1: PURE PASSIVE IDLE / WELCOME (STORE LOGO, NAME, SLOGAN, GREETING ONLY) */
     .idle-stage {
       flex: 1;
-      display: grid;
-      grid-template-columns: 1.05fr 1.25fr;
-      gap: clamp(16px, 2vw, 26px);
-      align-items: stretch;
+      display: flex;
+      align-items: center;
+      justify-content: center;
       animation: stageFadeIn 0.25s ease-out;
     }
 
     .welcome-hero {
-      background: linear-gradient(145deg, #FFFFFF 0%, #FFF7ED 55%, #FEF2F2 100%);
+      width: 100%;
+      max-width: 860px;
+      background: linear-gradient(145deg, #FFFFFF 0%, #FFF7ED 58%, #FEF2F2 100%);
       border: 1px solid var(--border);
-      border-radius: 24px;
-      padding: clamp(28px, 4vw, 52px);
+      border-radius: 28px;
+      padding: clamp(36px, 5.5vw, 72px);
       display: flex;
       flex-direction: column;
-      justify-content: center;
-      gap: 18px;
-      position: relative;
-      overflow: hidden;
-      box-shadow: 0 8px 28px rgba(15, 23, 42, 0.05);
-    }
-
-    .welcome-eyebrow {
-      font-size: 13px;
-      font-weight: 800;
-      text-transform: uppercase;
-      letter-spacing: 0.12em;
-      color: var(--accent);
-    }
-
-    .welcome-title {
-      margin: 0;
-      font-size: clamp(38px, 4.8vw, 62px);
-      font-weight: 800;
-      letter-spacing: -0.03em;
-      line-height: 1.08;
-      color: var(--text);
-    }
-
-    .welcome-sub {
-      margin: 0;
-      font-size: clamp(16px, 1.6vw, 21px);
-      line-height: 1.5;
-      color: var(--text-muted);
-      max-width: 44ch;
-    }
-
-    .welcome-store-card {
-      margin-top: 10px;
-      background: rgba(255, 255, 255, 0.9);
-      border: 1px solid var(--border);
-      border-radius: 16px;
-      padding: 16px 20px;
-      display: flex;
       align-items: center;
-      gap: 16px;
-      max-width: 480px;
+      text-align: center;
+      gap: 20px;
+      box-shadow: 0 14px 38px rgba(15, 23, 42, 0.06);
     }
 
     .welcome-store-logo {
-      width: 64px;
-      height: 64px;
-      border-radius: 14px;
+      width: clamp(92px, 11vw, 132px);
+      height: clamp(92px, 11vw, 132px);
+      border-radius: 26px;
       border: 1px solid var(--border);
-      background: #fff;
+      background: #FFFFFF;
       display: flex;
       align-items: center;
       justify-content: center;
-      padding: 4px;
-      flex-shrink: 0;
+      padding: 10px;
       overflow: hidden;
+      box-shadow: 0 8px 22px rgba(15, 23, 42, 0.06);
     }
 
     .welcome-store-logo img,
@@ -278,123 +247,39 @@
       object-fit: contain;
     }
 
-    .promo-panel {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 24px;
-      padding: clamp(20px, 2.8vw, 34px);
-      display: flex;
-      flex-direction: column;
-      gap: 18px;
-      box-shadow: 0 8px 28px rgba(15, 23, 42, 0.04);
-    }
-
-    .promo-heading {
-      display: flex;
-      align-items: baseline;
-      justify-content: space-between;
-      gap: 12px;
-      border-bottom: 1px solid var(--border);
-      padding-bottom: 12px;
-    }
-
-    .promo-heading h2 {
-      margin: 0;
-      font-size: clamp(18px, 1.8vw, 24px);
-      font-weight: 800;
-      letter-spacing: -0.02em;
-    }
-
-    .promo-heading span {
+    .welcome-eyebrow {
       font-size: 13px;
-      color: var(--text-muted);
-      font-weight: 600;
-    }
-
-    .promo-grid {
-      flex: 1;
-      display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 14px;
-      align-content: start;
-    }
-
-    .promo-card {
-      background: var(--bg-canvas);
-      border: 1px solid var(--border);
-      border-radius: 16px;
-      padding: 14px;
-      display: flex;
-      align-items: center;
-      gap: 14px;
-      min-width: 0;
-    }
-
-    .promo-thumb {
-      width: 78px;
-      height: 78px;
-      border-radius: 12px;
-      object-fit: cover;
-      border: 1px solid var(--border);
-      background: #fff;
-      flex-shrink: 0;
-    }
-
-    .promo-emoji {
-      width: 78px;
-      height: 78px;
-      border-radius: 12px;
-      border: 1px solid var(--border);
-      background: var(--surface-warm);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      font-size: 34px;
-      flex-shrink: 0;
-    }
-
-    .promo-info {
-      min-width: 0;
-      flex: 1;
-    }
-
-    .promo-cat {
-      font-size: 11.5px;
-      font-weight: 700;
-      color: var(--text-muted);
-      text-transform: uppercase;
-      letter-spacing: 0.05em;
-    }
-
-    .promo-name {
-      margin: 3px 0 6px;
-      font-size: clamp(15px, 1.3vw, 18px);
-      font-weight: 700;
-      color: var(--text);
-      line-height: 1.25;
-      display: -webkit-box;
-      -webkit-line-clamp: 2;
-      -webkit-box-orient: vertical;
-      overflow: hidden;
-    }
-
-    .promo-price {
-      font-size: clamp(16px, 1.4vw, 20px);
       font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.14em;
       color: var(--accent);
     }
 
-    .promo-empty {
-      grid-column: 1 / -1;
-      background: var(--surface-muted);
-      border-radius: 16px;
-      padding: 36px 20px;
-      text-align: center;
-      color: var(--text-muted);
-      font-size: 16px;
+    .welcome-title {
+      margin: 0;
+      font-size: clamp(42px, 5.5vw, 72px);
+      font-weight: 800;
+      letter-spacing: -0.03em;
+      line-height: 1.06;
+      color: var(--text);
     }
 
-    /* 2. LIVE CART VIEW */
+    .welcome-store-name {
+      font-size: clamp(22px, 2.4vw, 32px);
+      font-weight: 800;
+      color: var(--text);
+      letter-spacing: -0.02em;
+    }
+
+    .welcome-store-slogan {
+      font-size: clamp(15px, 1.5vw, 20px);
+      color: var(--text-muted);
+      font-weight: 500;
+      max-width: 46ch;
+      line-height: 1.5;
+    }
+
+    /* VIEW 2: PASSIVE ORDER MIRROR */
     .cart-stage {
       flex: 1;
       display: grid;
@@ -587,7 +472,7 @@
       line-height: 1.45;
     }
 
-    /* 3. AUTOMATIC DYNAMIC QRIS VIEW */
+    /* VIEW 3: PAYMENT DISPLAY (DYNAMIC QRIS + BACKEND SETTLED PAID + NOTICE) */
     .qris-stage {
       flex: 1;
       display: grid;
@@ -736,7 +621,7 @@
       gap: 12px;
     }
 
-    /* 4. BACKEND-VALIDATED PAID VIEW */
+    /* PAID VIEW */
     .paid-stage {
       flex: 1;
       display: flex;
@@ -855,7 +740,7 @@
       font-weight: 500;
     }
 
-    /* 5. CANCELLED / EXPIRED NOTICE VIEW */
+    /* CANCELLED / EXPIRED / TOKEN-REQUIRED PASSIVE NOTICE */
     .notice-stage {
       flex: 1;
       display: flex;
@@ -905,7 +790,6 @@
       line-height: 1.5;
     }
 
-    /* FOOTER HINT */
     .display-footer {
       display: flex;
       align-items: center;
@@ -930,7 +814,6 @@
     }
 
     @media (max-width: 1040px) {
-      .idle-stage,
       .cart-stage,
       .qris-stage {
         grid-template-columns: 1fr;
@@ -951,9 +834,6 @@
       }
       .clock-box {
         text-align: left;
-      }
-      .promo-grid {
-        grid-template-columns: 1fr;
       }
       .order-row {
         grid-template-columns: auto minmax(0, 1fr);
@@ -983,13 +863,13 @@
 </head>
 <body>
   <div class="display-shell" id="displayShell">
-    <!-- READ-ONLY STORE HEADER -->
+    <!-- PASSIVE STORE HEADER -->
     <header class="display-header">
       <div class="brand-block">
         <div id="cdStoreLogo" class="brand-logo"></div>
         <div class="brand-text">
-          <h1 id="cdStoreName" class="brand-name">Memuat Toko...</h1>
-          <p id="cdStoreSlogan" class="brand-slogan">Menghubungkan ke sistem kasir...</p>
+          <h1 id="cdStoreName" class="brand-name">Layar Pelanggan</h1>
+          <p id="cdStoreSlogan" class="brand-slogan">Menunggu koneksi sistem kasir...</p>
         </div>
       </div>
       <div class="header-meta">
@@ -1005,33 +885,20 @@
     </header>
 
     <main class="stage">
-      <!-- PHASE 1: IDLE / WELCOME -->
+      <!-- 1. IDLE VIEW (LOGO, NAMA TOKO, SLOGAN, SAPAAN SELAMAT DATANG SAJA) -->
       <section id="viewIdle" class="idle-stage">
         <div class="welcome-hero">
+          <div id="cdHeroStoreLogo" class="welcome-store-logo"></div>
           <div class="welcome-eyebrow">Layar Pelanggan</div>
           <h2 class="welcome-title">Selamat Datang</h2>
-          <p id="cdWelcomeSub" class="welcome-sub">
-            Silakan sebutkan pesanan Anda kepada kasir. Rincian belanja dan pembayaran QRIS akan tampil otomatis di layar ini.
-          </p>
-          <div class="welcome-store-card">
-            <div id="cdHeroStoreLogo" class="welcome-store-logo"></div>
-            <div style="min-width: 0;">
-              <div id="cdHeroStoreName" style="font-size: 18px; font-weight: 800; color: var(--text);">Toko POS</div>
-              <div id="cdHeroStoreSlogan" style="font-size: 13.5px; color: var(--text-muted); margin-top: 2px;">Melayani dengan cepat &amp; nyaman</div>
-            </div>
+          <div id="cdHeroStoreName" class="welcome-store-name">Sistem Kasir POS</div>
+          <div id="cdHeroStoreSlogan" class="welcome-store-slogan">
+            Terima kasih telah berkunjung. Rincian pesanan dan pembayaran QRIS akan tampil otomatis dari kasir.
           </div>
-        </div>
-
-        <div class="promo-panel">
-          <div class="promo-heading">
-            <h2>Menu Pilihan Hari Ini</h2>
-            <span>Siap Dipesan di Kasir</span>
-          </div>
-          <div id="cdPromoGrid" class="promo-grid"></div>
         </div>
       </section>
 
-      <!-- PHASE 2: LIVE CART -->
+      <!-- 2. ORDER MIRROR VIEW (PASSIVE REAL-TIME MIRROR DARI KASIR) -->
       <section id="viewCart" class="cart-stage hidden">
         <div class="order-card">
           <div class="order-header">
@@ -1056,12 +923,12 @@
             <div id="cdCartTotal" class="summary-total-value mono">Rp 0</div>
           </div>
           <div class="summary-note">
-            Pastikan daftar pesanan dan jumlah sudah sesuai sebelum melakukan pembayaran di kasir.
+            Tampilan ini mengikuti input kasir secara otomatis (hanya-baca).
           </div>
         </aside>
       </section>
 
-      <!-- PHASE 3: DYNAMIC QRIS PAYMENT -->
+      <!-- 3A. PAYMENT DISPLAY: DYNAMIC QRIS -->
       <section id="viewQris" class="qris-stage hidden">
         <div class="qris-card">
           <h2 class="qris-heading">Silakan Scan QRIS untuk Membayar</h2>
@@ -1099,7 +966,7 @@
         </div>
       </section>
 
-      <!-- PHASE 4: BACKEND-VALIDATED PAYMENT SUCCESS -->
+      <!-- 3B. PAYMENT DISPLAY: BACKEND-VERIFIED PAID (AUTO RESET 5 DETIK KE IDLE) -->
       <section id="viewPaid" class="paid-stage hidden">
         <div class="paid-card">
           <div class="paid-check-wrap" aria-hidden="true">
@@ -1128,11 +995,11 @@
           <div class="paid-progress-track">
             <div id="cdPaidProgressBar" class="paid-progress-bar"></div>
           </div>
-          <div id="cdPaidResetText" class="paid-reset-note">Layar akan kembali ke beranda dalam 4 detik...</div>
+          <div id="cdPaidResetText" class="paid-reset-note">Layar akan kembali ke beranda dalam 5 detik...</div>
         </div>
       </section>
 
-      <!-- PHASE 5: QRIS EXPIRED / CANCELLED NOTICE -->
+      <!-- 3C. PAYMENT CANCELLED / EXPIRED / TOKEN NOTICE -->
       <section id="viewNotice" class="notice-stage hidden">
         <div class="notice-card">
           <div id="cdNoticeIcon" class="notice-icon" aria-hidden="true">!</div>
@@ -1144,7 +1011,7 @@
 
     <footer class="display-footer">
       <span id="cdChannelLabel">Layar Pelanggan • Saluran: main</span>
-      <span>Layar hanya-baca • Klik ganda atau tekan F untuk layar penuh</span>
+      <span>Layar pasif hanya-baca • Tekan F atau klik ganda untuk layar penuh</span>
     </footer>
   </div>
 
